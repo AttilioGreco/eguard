@@ -211,7 +211,7 @@
 
 .auth-panel__button--primary {
   background: var(--vp-c-brand-3);
-  color: #0b1017;
+  color: #ffffff;
   font-weight: 600;
 }
 
