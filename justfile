@@ -63,3 +63,14 @@ aur:
     sed -e 's/^pkgver=.*/pkgver={{version}}/' -e 's/^pkgrel=.*/pkgrel=1/' packaging/aur/PKGBUILD > target/aur/PKGBUILD
     cd target/aur && updpkgsums && makepkg --printsrcinfo > .SRCINFO && makepkg -f --noconfirm
     cd target/aur && git add PKGBUILD .SRCINFO && git commit -m "v{{version}}" && git push origin HEAD:master
+
+# Nix needs no step: the flake builds from the tag (`nix build github:AttilioGreco/eguard/v<version>`).
+# Full release: tag and push, wait for the GitHub release build, then publish to the AUR.
+release-all new_version:
+    just release {{new_version}}
+    until gh run list --workflow release.yml --branch "v{{new_version}}" --json databaseId --jq '.[0].databaseId' | grep -q .; do sleep 5; done
+    gh run watch --exit-status "$(gh run list --workflow release.yml --branch 'v{{new_version}}' --json databaseId --jq '.[0].databaseId')"
+    just aur
+
+nix-build:
+    nix build .#eguard

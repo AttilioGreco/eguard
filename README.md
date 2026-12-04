@@ -34,16 +34,45 @@ Run the installer with `--uninstall` to remove the binary and autostart entry fo
 
 Release binaries target x86_64 and aarch64 glibc systems. musl systems must build from source. The release workflow builds on Ubuntu 22.04 to target glibc 2.35 or newer.
 
-On Arch Linux, build and install from the checkout with `makepkg -si` in `packaging/arch`. Once published, an AUR helper can install `eguard-git`.
-
-To publish a release, update `version` in `Cargo.toml`, push the matching version tag, and let GitHub Actions build and publish the binaries and checksums:
+### Arch Linux
 
 ```sh
-git tag v0.1.0
-git push origin v0.1.0
+yay -S eguard-bin          # prebuilt release binary
+# or build the git version: makepkg -si in packaging/arch
 ```
 
-The tag must match the Cargo version. The workflow publishes archives named for the tag and target, plus `SHA256SUMS`, which the installer downloads from GitHub Releases. The documentation site and installer script are deployed separately by the Pages workflow when changes are pushed to `main`.
+### Nix / NixOS
+
+```sh
+nix run github:AttilioGreco/eguard
+nix profile install github:AttilioGreco/eguard
+```
+
+The flake exposes `packages.<system>.eguard` and `overlays.default`; the package ships the user unit at `lib/systemd/user/eguard.service`. On NixOS (or with Home Manager) enable it with:
+
+```nix
+systemd.user.services.eguard = {
+  description = "eguard Polkit authentication agent";
+  partOf = [ "graphical-session.target" ];
+  after = [ "graphical-session.target" ];
+  wantedBy = [ "graphical-session.target" ];
+  serviceConfig = {
+    ExecStart = "${pkgs.eguard}/bin/eguard";
+    Restart = "on-failure";
+    RestartSec = 2;
+  };
+};
+```
+
+On non-NixOS systems the Nix build needs the host GPU drivers (e.g. through nixGL), like any Nix OpenGL application.
+
+### Releasing
+
+```sh
+just release-all 0.2.0   # bump, verify, tag and push, wait for the GitHub release, publish eguard-bin to the AUR
+```
+
+`just release` and `just aur` run the two halves separately. The workflow publishes `eguard-v<version>-<target>.tar.gz` archives plus `SHA256SUMS`; the Pages workflow deploys the documentation site and installer script on pushes to `main`. The Nix flake needs no release step.
 
 ## Build and run
 
