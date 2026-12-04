@@ -182,7 +182,15 @@ pub fn spawn(
                 match Agent::new(ui, responses, config).connect().await {
                     Ok(_connection) => std::future::pending::<()>().await,
                     Err(error) => {
-                        eprintln!("eguard: could not register the polkit agent: {error}");
+                        // zbus-polkit-agent's Display drops the D-Bus message, which is the useful part.
+                        match std::error::Error::source(&error) {
+                            Some(source) => eprintln!(
+                                "eguard: could not register the polkit agent: {error}: {source}"
+                            ),
+                            None => {
+                                eprintln!("eguard: could not register the polkit agent: {error}")
+                            }
+                        }
                     }
                 }
             });
