@@ -59,6 +59,7 @@ release new_version:
 aur:
     gh release view "v{{version}}" --json assets --jq '.assets[].name' | grep -q x86_64
     test -d target/aur/.git || git clone ssh://aur@aur.archlinux.org/eguard-bin.git target/aur
+    git -C target/aur config user.email "$(git config user.email)"
     ! git -C target/aur ls-remote --exit-code origin master >/dev/null || git -C target/aur pull --ff-only origin master
     sed -e 's/^pkgver=.*/pkgver={{version}}/' -e 's/^pkgrel=.*/pkgrel=1/' packaging/aur/PKGBUILD > target/aur/PKGBUILD
     cd target/aur && updpkgsums && makepkg --printsrcinfo > .SRCINFO && makepkg -f --noconfirm
