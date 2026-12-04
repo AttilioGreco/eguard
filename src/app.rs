@@ -8,7 +8,7 @@ use tokio::sync::{mpsc, oneshot};
 
 use crate::{
     agent::{AuthInfo, ResponderMap, UiRequest, UiResponse},
-    config::{Config, Palette, Placement},
+    config::{Config, Palette, Placement, SystemAppearance},
 };
 
 pub struct App<'a> {
@@ -17,6 +17,7 @@ pub struct App<'a> {
     responses: &'a ResponderMap,
     shared_config: &'a RwLock<Config>,
     config: Config,
+    system_appearance: SystemAppearance,
     viewport: ViewportBuilder,
     dialog: Option<Dialog>,
 }
@@ -63,6 +64,7 @@ impl<'a> App<'a> {
             responses,
             shared_config,
             config,
+            system_appearance: SystemAppearance::read(),
             viewport,
             dialog: Some(Dialog {
                 info,
@@ -225,7 +227,7 @@ impl eframe::App for App<'_> {
         };
 
         let config = &self.config;
-        let palette = config.appearance.theme();
+        let palette = config.appearance.theme(self.system_appearance);
         let mut action = DialogAction::None;
         egui::CentralPanel::default()
             .frame(Frame::NONE)

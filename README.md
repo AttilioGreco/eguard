@@ -95,7 +95,7 @@ If `XDG_CONFIG_HOME` is unset or relative, the fallback is `~/.config/eguard/con
 
 The file has sections for:
 
-- `[appearance]`: Built-in themes and optional palette colors (`#RGB`, `#RRGGBB`, or `#RRGGBBAA`)
+- `[appearance]` defaults to `theme = "system"`, which uses the desktop’s light or dark preference and accent color from the XDG Desktop Portal. Built-in themes and optional hex color overrides are also available.
 - `[window]`: dimensions, placement, decorations, resizability, stacking, and window controls
 - `[behavior]`: focus, Escape/Enter behavior, authentication attempt limit, and optional action details
 - `[text]`: prompt labels and status messages

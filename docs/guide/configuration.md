@@ -18,7 +18,7 @@ Controls colors and theme.
 
 | Key | Type | Default | Description |
 |-----|------|---------|-------------|
-| `theme` | string | `"dark"` | Built-in theme name (see below). |
+| `theme` | string | `"system"` | Theme name (see below). |
 | `background` | string? | — | Hex color override. |
 | `text` | string? | — | Hex color override. |
 | `primary` | string? | — | Hex color override. |
@@ -26,9 +26,9 @@ Controls colors and theme.
 | `warning` | string? | — | Hex color override. |
 | `danger` | string? | — | Hex color override. |
 
-**Supported themes:** `dark`, `light`, `dracula`, `nord`, `solarized-light`, `solarized-dark`, `gruvbox-light`, `gruvbox-dark`, `catppuccin-latte`, `catppuccin-frappe`, `catppuccin-macchiato`, `catppuccin-mocha`, `tokyo-night`, `tokyo-night-storm`, `tokyo-night-light`, `kanagawa-wave`, `kanagawa-dragon`, `kanagawa-lotus`, `moonfly`, `nightfly`, `oxocarbon`, `ferra`.
+**Supported themes** include `system`, `dark`, `light`, `dracula`, `nord`, `solarized-light`, `solarized-dark`, `gruvbox-light`, `gruvbox-dark`, `catppuccin-latte`, `catppuccin-frappe`, `catppuccin-macchiato`, `catppuccin-mocha`, `tokyo-night`, `tokyo-night-storm`, `tokyo-night-light`, `kanagawa-wave`, `kanagawa-dragon`, `kanagawa-lotus`, `moonfly`, `nightfly`, `oxocarbon`, and `ferra`.
 
-An unknown theme name falls back to `dark`.
+The `system` theme reads the desktop’s light or dark preference and accent color from the XDG Desktop Portal when each dialog opens. If no preference is available, it uses the dark system palette. If no accent is available, it uses blue (`#3584e4`). An unknown theme name falls back to the built-in `dark` palette.
 
 **Colors** accept `#RGB`, `#RRGGBB`, or `#RRGGBBAA` (the `#` is optional). Any color you set overrides that slot in the base theme's palette; colors you leave out are inherited from the theme.
 

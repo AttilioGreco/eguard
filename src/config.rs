@@ -8,6 +8,7 @@ use std::{
 
 use eframe::egui::{Color32, FontFamily as EguiFontFamily, Vec2, ViewportBuilder, WindowLevel};
 use serde::{Deserialize, Serialize};
+use zbus::{blocking::connection::Builder, zvariant::OwnedValue};
 
 #[derive(Debug, Clone, Deserialize, Serialize, Default)]
 #[serde(default)]
@@ -40,7 +41,7 @@ pub struct Appearance {
 impl Default for Appearance {
     fn default() -> Self {
         Self {
-            theme: "dark".to_owned(),
+            theme: "system".to_owned(),
             background: None,
             text: None,
             primary: None,
@@ -48,6 +49,59 @@ impl Default for Appearance {
             warning: None,
             danger: None,
         }
+    }
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct SystemAppearance {
+    dark: bool,
+    accent: Option<Color32>,
+}
+
+impl SystemAppearance {
+    pub fn read() -> Self {
+        let connection = Builder::session()
+            .and_then(|builder| builder.method_timeout(Duration::from_millis(150)).build())
+            .ok();
+        let read = |key| -> Option<OwnedValue> {
+            connection
+                .as_ref()?
+                .call_method(
+                    Some("org.freedesktop.portal.Desktop"),
+                    "/org/freedesktop/portal/desktop",
+                    Some("org.freedesktop.portal.Settings"),
+                    "ReadOne",
+                    &("org.freedesktop.appearance", key),
+                )
+                .ok()?
+                .body()
+                .deserialize()
+                .ok()
+        };
+        let dark = read("color-scheme").and_then(|value| u32::try_from(value).ok()) != Some(2);
+        let accent = read("accent-color")
+            .and_then(|value| <(f64, f64, f64)>::try_from(value).ok())
+            .and_then(|(r, g, b)| {
+                let channels = [r, g, b];
+                if channels.iter().all(|channel| (0.0..=1.0).contains(channel)) {
+                    let [r, g, b] = channels.map(|channel| (channel * 255.0).round() as u8);
+                    Some(Color32::from_rgb(r, g, b))
+                } else {
+                    None
+                }
+            });
+        Self { dark, accent }
+    }
+
+    fn palette(self) -> Palette {
+        let colors = if self.dark {
+            [0x242424, 0xdedede, 0x3584e4, 0x2ec27e, 0xe5a50a, 0xe01b24]
+        } else {
+            [0xfafafa, 0x2e3436, 0x3584e4, 0x26a269, 0xc64600, 0xc01c28]
+        };
+        let mut palette = Palette::from_rgb(colors);
+        palette.primary = self.accent.unwrap_or(palette.primary);
+        palette
     }
 }
 
@@ -61,9 +115,29 @@ pub struct Palette {
     pub danger: Color32,
 }
 
+impl Palette {
+    fn from_rgb(colors: [u32; 6]) -> Self {
+        let [background, text, primary, success, warning, danger] = colors.map(|rgb| {
+            let [_, r, g, b] = rgb.to_be_bytes();
+            Color32::from_rgb(r, g, b)
+        });
+        Self {
+            background,
+            text,
+            primary,
+            success,
+            warning,
+            danger,
+        }
+    }
+}
+
 impl Appearance {
-    pub fn theme(&self) -> Palette {
-        let base = builtin_theme(&self.theme);
+    pub fn theme(&self, system: SystemAppearance) -> Palette {
+        let base = match self.theme.trim().to_ascii_lowercase().as_str() {
+            "system" => system.palette(),
+            name => builtin_theme(name),
+        };
         Palette {
             background: parse_color(self.background.as_deref()).unwrap_or(base.background),
             text: parse_color(self.text.as_deref()).unwrap_or(base.text),
@@ -76,44 +150,30 @@ impl Appearance {
 }
 
 fn builtin_theme(name: &str) -> Palette {
-    let [background, text, primary, success, warning, danger] =
-        match name.trim().to_ascii_lowercase().as_str() {
-            "light" => [0xffffff, 0x000000, 0x5865f2, 0x12664f, 0xb77e33, 0xc3423f],
-            "dracula" => [0x282a36, 0xf8f8f2, 0xbd93f9, 0x50fa7b, 0xf1fa8c, 0xff5555],
-            "nord" => [0x2e3440, 0xeceff4, 0x8fbcbb, 0xa3be8c, 0xebcb8b, 0xbf616a],
-            "solarized-light" => [0xfdf6e3, 0x657b83, 0x2aa198, 0x859900, 0xb58900, 0xdc322f],
-            "solarized-dark" => [0x002b36, 0x839496, 0x2aa198, 0x859900, 0xb58900, 0xdc322f],
-            "gruvbox-light" => [0xfbf1c7, 0x282828, 0x458588, 0x98971a, 0xd79921, 0xcc241d],
-            "gruvbox-dark" => [0x282828, 0xfbf1c7, 0x458588, 0x98971a, 0xd79921, 0xcc241d],
-            "catppuccin-latte" => [0xeff1f5, 0x4c4f69, 0x1e66f5, 0x40a02b, 0xdf8e1d, 0xd20f39],
-            "catppuccin-frappe" => [0x303446, 0xc6d0f5, 0x8caaee, 0xa6d189, 0xe5c890, 0xe78284],
-            "catppuccin-macchiato" => [0x24273a, 0xcad3f5, 0x8aadf4, 0xa6da95, 0xeed49f, 0xed8796],
-            "catppuccin-mocha" => [0x1e1e2e, 0xcdd6f4, 0x89b4fa, 0xa6e3a1, 0xf9e2af, 0xf38ba8],
-            "tokyo-night" => [0x1a1b26, 0x9aa5ce, 0x2ac3de, 0x9ece6a, 0xe0af68, 0xf7768e],
-            "tokyo-night-storm" => [0x24283b, 0x9aa5ce, 0x2ac3de, 0x9ece6a, 0xe0af68, 0xf7768e],
-            "tokyo-night-light" => [0xd5d6db, 0x565a6e, 0x166775, 0x485e30, 0x8f5e15, 0x8c4351],
-            "kanagawa-wave" => [0x1f1f28, 0xdcd7ba, 0x7fb4ca, 0x76946a, 0xff9e3b, 0xc34043],
-            "kanagawa-dragon" => [0x181616, 0xc5c9c5, 0x223249, 0x8a9a7b, 0xff9e3b, 0xc4746e],
-            "kanagawa-lotus" => [0xf2ecbc, 0x545464, 0x4d699b, 0x6f894e, 0xe98a00, 0xc84053],
-            "moonfly" => [0x080808, 0xbdbdbd, 0x80a0ff, 0x8cc85f, 0xe3c78a, 0xff5454],
-            "nightfly" => [0x011627, 0xbdc1c6, 0x82aaff, 0xa1cd5e, 0xe3d18a, 0xfc514e],
-            "oxocarbon" => [0x232323, 0xd0d0d0, 0x00b4ff, 0x00c15a, 0xbe95ff, 0xf62d0f],
-            "ferra" => [0x2b292d, 0xfecdb2, 0xd1d1e0, 0xb1b695, 0xf5d76e, 0xe06b75],
-            _ => [0x2b2d31, 0xe6e6e6, 0x5865f2, 0x12664f, 0xffc14e, 0xc3423f],
-        }
-        .map(|rgb: u32| {
-            let [_, r, g, b] = rgb.to_be_bytes();
-            Color32::from_rgb(r, g, b)
-        });
-
-    Palette {
-        background,
-        text,
-        primary,
-        success,
-        warning,
-        danger,
-    }
+    Palette::from_rgb(match name {
+        "light" => [0xffffff, 0x000000, 0x5865f2, 0x12664f, 0xb77e33, 0xc3423f],
+        "dracula" => [0x282a36, 0xf8f8f2, 0xbd93f9, 0x50fa7b, 0xf1fa8c, 0xff5555],
+        "nord" => [0x2e3440, 0xeceff4, 0x8fbcbb, 0xa3be8c, 0xebcb8b, 0xbf616a],
+        "solarized-light" => [0xfdf6e3, 0x657b83, 0x2aa198, 0x859900, 0xb58900, 0xdc322f],
+        "solarized-dark" => [0x002b36, 0x839496, 0x2aa198, 0x859900, 0xb58900, 0xdc322f],
+        "gruvbox-light" => [0xfbf1c7, 0x282828, 0x458588, 0x98971a, 0xd79921, 0xcc241d],
+        "gruvbox-dark" => [0x282828, 0xfbf1c7, 0x458588, 0x98971a, 0xd79921, 0xcc241d],
+        "catppuccin-latte" => [0xeff1f5, 0x4c4f69, 0x1e66f5, 0x40a02b, 0xdf8e1d, 0xd20f39],
+        "catppuccin-frappe" => [0x303446, 0xc6d0f5, 0x8caaee, 0xa6d189, 0xe5c890, 0xe78284],
+        "catppuccin-macchiato" => [0x24273a, 0xcad3f5, 0x8aadf4, 0xa6da95, 0xeed49f, 0xed8796],
+        "catppuccin-mocha" => [0x1e1e2e, 0xcdd6f4, 0x89b4fa, 0xa6e3a1, 0xf9e2af, 0xf38ba8],
+        "tokyo-night" => [0x1a1b26, 0x9aa5ce, 0x2ac3de, 0x9ece6a, 0xe0af68, 0xf7768e],
+        "tokyo-night-storm" => [0x24283b, 0x9aa5ce, 0x2ac3de, 0x9ece6a, 0xe0af68, 0xf7768e],
+        "tokyo-night-light" => [0xd5d6db, 0x565a6e, 0x166775, 0x485e30, 0x8f5e15, 0x8c4351],
+        "kanagawa-wave" => [0x1f1f28, 0xdcd7ba, 0x7fb4ca, 0x76946a, 0xff9e3b, 0xc34043],
+        "kanagawa-dragon" => [0x181616, 0xc5c9c5, 0x223249, 0x8a9a7b, 0xff9e3b, 0xc4746e],
+        "kanagawa-lotus" => [0xf2ecbc, 0x545464, 0x4d699b, 0x6f894e, 0xe98a00, 0xc84053],
+        "moonfly" => [0x080808, 0xbdbdbd, 0x80a0ff, 0x8cc85f, 0xe3c78a, 0xff5454],
+        "nightfly" => [0x011627, 0xbdc1c6, 0x82aaff, 0xa1cd5e, 0xe3d18a, 0xfc514e],
+        "oxocarbon" => [0x232323, 0xd0d0d0, 0x00b4ff, 0x00c15a, 0xbe95ff, 0xf62d0f],
+        "ferra" => [0x2b292d, 0xfecdb2, 0xd1d1e0, 0xb1b695, 0xf5d76e, 0xe06b75],
+        _ => [0x2b2d31, 0xe6e6e6, 0x5865f2, 0x12664f, 0xffc14e, 0xc3423f],
+    })
 }
 
 fn parse_color(value: Option<&str>) -> Option<Color32> {
@@ -453,7 +513,7 @@ fn write_default(path: &Path, config: &Config) -> io::Result<()> {
         "# eguard configuration\n\
          # Los cambios se recargan automáticamente al guardar.\n\
          #\n\
-         # appearance.theme: dark, light, dracula, nord, solarized-light,\n\
+         # appearance.theme: system (default), dark, light, dracula, nord, solarized-light,\n\
          #   solarized-dark, gruvbox-light, gruvbox-dark, catppuccin-*,\n\
          #   tokyo-night, tokyo-night-storm, tokyo-night-light, kanagawa-*,\n\
          #   moonfly, nightfly, oxocarbon, ferra\n\
@@ -537,7 +597,58 @@ mod tests {
             ..Appearance::default()
         };
 
-        assert_eq!(appearance.theme(), builtin_theme("dark"));
+        let system = SystemAppearance {
+            dark: false,
+            accent: Some(Color32::GREEN),
+        };
+        assert_eq!(appearance.theme(system), builtin_theme("dark"));
+    }
+
+    #[test]
+    fn system_theme_uses_scheme_and_accent() {
+        let appearance = Appearance::default();
+        assert_eq!(appearance.theme, "system");
+
+        for (dark, colors) in [
+            (
+                true,
+                [0x242424, 0xdedede, 0x3584e4, 0x2ec27e, 0xe5a50a, 0xe01b24],
+            ),
+            (
+                false,
+                [0xfafafa, 0x2e3436, 0x3584e4, 0x26a269, 0xc64600, 0xc01c28],
+            ),
+        ] {
+            let expected = Palette::from_rgb(colors);
+            assert_eq!(
+                appearance.theme(SystemAppearance { dark, accent: None }),
+                expected
+            );
+            assert_eq!(
+                appearance.theme(SystemAppearance {
+                    dark,
+                    accent: Some(Color32::GREEN),
+                }),
+                Palette {
+                    primary: Color32::GREEN,
+                    ..expected
+                }
+            );
+        }
+    }
+
+    #[test]
+    fn explicit_primary_overrides_system_accent() {
+        let appearance = Appearance {
+            primary: Some("#123456".to_owned()),
+            ..Appearance::default()
+        };
+        let palette = appearance.theme(SystemAppearance {
+            dark: true,
+            accent: Some(Color32::GREEN),
+        });
+
+        assert_eq!(palette.primary, Color32::from_rgb(0x12, 0x34, 0x56));
     }
 
     #[test]
@@ -601,7 +712,10 @@ mod tests {
             primary: Some("#123456".to_owned()),
             ..Appearance::default()
         };
-        let customized = appearance.theme();
+        let customized = appearance.theme(SystemAppearance {
+            dark: true,
+            accent: None,
+        });
 
         assert_eq!(customized.primary, Color32::from_rgb(0x12, 0x34, 0x56));
         assert_eq!(customized.background, base.background);
