@@ -82,14 +82,14 @@ jobs:
           VERSION: ${{ inputs.tag || github.ref_name }}
         run: |
           mkdir -p release-assets
-          tar -czf "release-assets/iguard-${VERSION}-${TARGET}.tar.gz" \
-            -C "target/${TARGET}/release" iguard
+          tar -czf "release-assets/eguard-${VERSION}-${TARGET}.tar.gz" \
+            -C "target/${TARGET}/release" eguard
 
       - name: Upload release archive
         uses: actions/upload-artifact@v4
         with:
           name: release-${{ matrix.target }}
-          path: release-assets/iguard-*.tar.gz
+          path: release-assets/eguard-*.tar.gz
           if-no-files-found: error
           retention-days: 1
 
@@ -114,7 +114,7 @@ jobs:
 
       - name: Create checksums
         working-directory: release-assets
-        run: sha256sum iguard-*.tar.gz > SHA256SUMS
+        run: sha256sum eguard-*.tar.gz > SHA256SUMS
 
       - name: Create or update release
         env:

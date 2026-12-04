@@ -1,14 +1,14 @@
 # Configuration
 
-iguard reads a single TOML file:
+eguard reads a single TOML file:
 
 ```
-$XDG_CONFIG_HOME/iguard/config.toml
+$XDG_CONFIG_HOME/eguard/config.toml
 ```
 
-If `XDG_CONFIG_HOME` is unset or not absolute, it falls back to `~/.config/iguard/config.toml`.
+If `XDG_CONFIG_HOME` is unset or not absolute, it falls back to `~/.config/eguard/config.toml`.
 
-The file is created with defaults on first run. **Changes are picked up automatically** — iguard polls the file's modification time every second and applies edits live, including theme, typography, behavior, and most window settings.
+The file is created with defaults on first run. **Changes are picked up automatically** — eguard polls the file's modification time every second and applies edits live, including theme, typography, behavior, and most window settings.
 
 Every key is optional. Omitted keys fall back to the defaults shown below.
 
@@ -92,7 +92,7 @@ All UI strings. Useful for translation or rewording.
 
 | Key | Default |
 |-----|---------|
-| `window_title` | `"iguard"` |
+| `window_title` | `"eguard"` |
 | `title` | `"Authentication required"` |
 | `identity` | `"Identity"` |
 | `waiting` | `"Waiting for authentication..."` |

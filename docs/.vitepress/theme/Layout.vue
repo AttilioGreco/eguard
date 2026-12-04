@@ -11,11 +11,11 @@ const { page } = useData()
 <template>
   <Layout>
     <template #home-hero-info-before>
-      <p class="iguard-eyebrow">
-        <span class="iguard-eyebrow__dot" aria-hidden="true" />
+      <p class="eguard-eyebrow">
+        <span class="eguard-eyebrow__dot" aria-hidden="true" />
         Polkit session agent
-        <span class="iguard-eyebrow__sep" aria-hidden="true">/</span>
-        Rust + Iced
+        <span class="eguard-eyebrow__sep" aria-hidden="true">/</span>
+        Rust + egui
       </p>
     </template>
 
@@ -28,16 +28,16 @@ const { page } = useData()
     </template>
 
     <template #home-features-before>
-      <div class="iguard-section-label">
-        <span>Why iguard</span>
-        <span class="iguard-section-label__line" aria-hidden="true" />
+      <div class="eguard-section-label">
+        <span>Why eguard</span>
+        <span class="eguard-section-label__line" aria-hidden="true" />
       </div>
     </template>
 
     <template #doc-before>
-      <p class="iguard-doc-eyebrow">
-        <span class="iguard-doc-eyebrow__mark" aria-hidden="true" />
-        iguard / {{ page.title || 'guide' }}
+      <p class="eguard-doc-eyebrow">
+        <span class="eguard-doc-eyebrow__mark" aria-hidden="true" />
+        eguard / {{ page.title || 'guide' }}
       </p>
     </template>
   </Layout>

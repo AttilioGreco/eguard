@@ -1,10 +1,10 @@
 :root {
-  --iguard-font-display: 'Bricolage Grotesque', 'IBM Plex Sans', ui-sans-serif, system-ui, sans-serif;
-  --iguard-font-body: 'IBM Plex Sans', ui-sans-serif, system-ui, sans-serif;
-  --iguard-font-mono: 'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
-  --iguard-shadow: 0 24px 60px rgba(16, 24, 32, 0.14);
-  --vp-font-family-base: var(--iguard-font-body);
-  --vp-font-family-mono: var(--iguard-font-mono);
+  --eguard-font-display: 'Bricolage Grotesque', 'IBM Plex Sans', ui-sans-serif, system-ui, sans-serif;
+  --eguard-font-body: 'IBM Plex Sans', ui-sans-serif, system-ui, sans-serif;
+  --eguard-font-mono: 'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+  --eguard-shadow: 0 24px 60px rgba(16, 24, 32, 0.14);
+  --vp-font-family-base: var(--eguard-font-body);
+  --vp-font-family-mono: var(--eguard-font-mono);
   --vp-c-bg: #f5f7fa;
   --vp-c-bg-alt: #eef2f7;
   --vp-c-bg-elv: #ffffff;
@@ -50,7 +50,7 @@
 }
 
 .dark {
-  --iguard-shadow: 0 24px 60px rgba(0, 0, 0, 0.45);
+  --eguard-shadow: 0 24px 60px rgba(0, 0, 0, 0.45);
   --vp-c-bg: #0b1017;
   --vp-c-bg-alt: #0e141c;
   --vp-c-bg-elv: #121a24;
@@ -91,7 +91,7 @@ html {
 body {
   background: var(--vp-c-bg);
   color: var(--vp-c-text-1);
-  font-family: var(--iguard-font-body);
+  font-family: var(--eguard-font-body);
 }
 
 h1,
@@ -100,7 +100,7 @@ h3,
 h4,
 h5,
 h6 {
-  font-family: var(--iguard-font-display);
+  font-family: var(--eguard-font-display);
   letter-spacing: -0.02em;
 }
 
@@ -122,20 +122,20 @@ h6 {
 }
 
 .VPNavBarTitle .title {
-  font-family: var(--iguard-font-display);
+  font-family: var(--eguard-font-display);
   font-weight: 650;
   letter-spacing: -0.02em;
 }
 
 .VPNavBarMenuLink {
-  font-family: var(--iguard-font-mono);
+  font-family: var(--eguard-font-mono);
   font-size: 0.78rem;
   letter-spacing: 0.02em;
 }
 
 .VPSidebarItem.level-0 > .item > .text {
   color: var(--vp-c-text-3);
-  font-family: var(--iguard-font-mono);
+  font-family: var(--eguard-font-mono);
   font-size: 0.7rem;
   letter-spacing: 0.08em;
   text-transform: uppercase;
@@ -181,7 +181,7 @@ h6 {
   max-width: none;
   margin: 0 0 18px;
   color: var(--vp-c-brand-1);
-  font-family: var(--iguard-font-mono);
+  font-family: var(--eguard-font-mono);
   font-size: 0.78rem;
   font-weight: 500;
   letter-spacing: 0.16em;
@@ -214,7 +214,7 @@ h6 {
   max-width: 660px;
   margin: 0;
   color: var(--vp-c-text-1);
-  font-family: var(--iguard-font-display);
+  font-family: var(--eguard-font-display);
   font-size: clamp(2.8rem, 6vw, 4.8rem);
   font-weight: 700;
   letter-spacing: -0.05em;
@@ -225,7 +225,7 @@ h6 {
   max-width: 540px;
   margin-top: 22px;
   color: var(--vp-c-text-2);
-  font-family: var(--iguard-font-body);
+  font-family: var(--eguard-font-body);
   font-size: clamp(1rem, 1.4vw, 1.12rem);
   line-height: 1.65;
 }
@@ -278,19 +278,19 @@ h6 {
   }
 }
 
-.iguard-eyebrow {
+.eguard-eyebrow {
   display: flex;
   align-items: center;
   gap: 9px;
   margin: 0 0 18px;
   color: var(--vp-c-text-3);
-  font-family: var(--iguard-font-mono);
+  font-family: var(--eguard-font-mono);
   font-size: 0.7rem;
   letter-spacing: 0.12em;
   text-transform: uppercase;
 }
 
-.iguard-eyebrow__dot {
+.eguard-eyebrow__dot {
   width: 6px;
   height: 6px;
   border-radius: 50%;
@@ -298,11 +298,11 @@ h6 {
   box-shadow: 0 0 0 4px var(--vp-c-tip-soft);
 }
 
-.iguard-eyebrow__sep {
+.eguard-eyebrow__sep {
   color: var(--vp-c-divider);
 }
 
-.iguard-section-label {
+.eguard-section-label {
   display: flex;
   align-items: center;
   gap: 16px;
@@ -310,26 +310,26 @@ h6 {
   margin: 72px auto 0;
   padding: 0 24px;
   color: var(--vp-c-text-3);
-  font-family: var(--iguard-font-mono);
+  font-family: var(--eguard-font-mono);
   font-size: 0.7rem;
   letter-spacing: 0.12em;
   text-transform: uppercase;
 }
 
-.iguard-section-label__line {
+.eguard-section-label__line {
   flex: 1;
   height: 1px;
   background: var(--vp-c-divider);
 }
 
 @media (min-width: 640px) {
-  .iguard-section-label {
+  .eguard-section-label {
     padding: 0 48px;
   }
 }
 
 @media (min-width: 960px) {
-  .iguard-section-label {
+  .eguard-section-label {
     padding: 0 64px;
   }
 }
@@ -358,7 +358,7 @@ h6 {
 }
 
 .VPFeature .title {
-  font-family: var(--iguard-font-display);
+  font-family: var(--eguard-font-display);
   font-size: 1.05rem;
   font-weight: 650;
   letter-spacing: -0.01em;
@@ -379,19 +379,19 @@ h6 {
   margin: 0 auto;
 }
 
-.iguard-doc-eyebrow {
+.eguard-doc-eyebrow {
   display: flex;
   align-items: center;
   gap: 8px;
   margin: 0 0 10px;
   color: var(--vp-c-text-3);
-  font-family: var(--iguard-font-mono);
+  font-family: var(--eguard-font-mono);
   font-size: 0.68rem;
   letter-spacing: 0.12em;
   text-transform: uppercase;
 }
 
-.iguard-doc-eyebrow__mark {
+.eguard-doc-eyebrow__mark {
   display: inline-block;
   width: 6px;
   height: 6px;
@@ -433,7 +433,7 @@ h6 {
 }
 
 .vp-doc code {
-  font-family: var(--iguard-font-mono);
+  font-family: var(--eguard-font-mono);
   font-size: 0.86em;
 }
 
@@ -450,7 +450,7 @@ h6 {
 
 .vp-doc th {
   color: var(--vp-c-text-2);
-  font-family: var(--iguard-font-mono);
+  font-family: var(--eguard-font-mono);
   font-size: 0.72rem;
   letter-spacing: 0.06em;
   text-transform: uppercase;
@@ -470,7 +470,7 @@ h6 {
   border-bottom-width: 2px;
   border-radius: 4px;
   background: var(--vp-c-bg-soft);
-  font-family: var(--iguard-font-mono);
+  font-family: var(--eguard-font-mono);
   font-size: 0.78em;
 }
 
@@ -495,7 +495,7 @@ h6 {
 
 .VPButton {
   border-radius: 6px;
-  font-family: var(--iguard-font-mono);
+  font-family: var(--eguard-font-mono);
   font-size: 0.78rem;
   letter-spacing: 0.02em;
 }
@@ -507,7 +507,7 @@ h6 {
 .VPFooter .message,
 .VPFooter .copyright {
   color: var(--vp-c-text-3);
-  font-family: var(--iguard-font-mono);
+  font-family: var(--eguard-font-mono);
   font-size: 0.7rem;
   letter-spacing: 0.02em;
 }

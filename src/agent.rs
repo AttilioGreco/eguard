@@ -1,19 +1,23 @@
 use std::{
     collections::HashMap,
+    ffi::CStr,
     sync::{Arc, Mutex, RwLock},
 };
 
 use tokio::sync::{mpsc, oneshot};
+use zbus::{connection, zvariant::OwnedValue};
+use zbus_polkit::policykit1::{AuthorityProxy, Subject};
 use zbus_polkit_agent::{
     Identity, UnixUser,
     agent_session::{Message as SessionMessage, PolkitAgentSession, Response},
-    polkit_agent_instance,
+    error::Error as AgentError,
+    reexport::Connection,
     server::Error as PolkitError,
 };
 
 use crate::config::{Config, Text};
 
-const OBJECT_PATH: &str = "/org/iguard/PolicyKit1/AuthenticationAgent";
+const OBJECT_PATH: &str = "/org/eguard/PolicyKit1/AuthenticationAgent";
 
 #[derive(Debug, Clone)]
 pub struct AuthInfo {
@@ -24,10 +28,19 @@ pub struct AuthInfo {
     pub details: Vec<(String, String)>,
 }
 
-#[derive(Debug)]
 pub enum UiResponse {
     Password(String),
     Cancel,
+}
+
+// Hand-written so the password can never end up in a log line.
+impl std::fmt::Debug for UiResponse {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            Self::Password(_) => "Password(<redacted>)",
+            Self::Cancel => "Cancel",
+        })
+    }
 }
 
 pub type ResponderMap = Arc<Mutex<HashMap<String, oneshot::Sender<UiResponse>>>>;
@@ -83,6 +96,66 @@ impl Agent {
             },
         }
     }
+
+    async fn connect(self) -> Result<Connection, AgentError> {
+        let connection = connection::Builder::system()?
+            .serve_at(OBJECT_PATH, self)?
+            .build()
+            .await?;
+        let session_id = session_id()?;
+        let subject = Subject {
+            subject_kind: "unix-session".to_owned(),
+            subject_details: HashMap::from([(
+                "session-id".to_owned(),
+                OwnedValue::from(zbus::zvariant::Str::from(session_id.as_str())),
+            )]),
+        };
+        let locale = std::env::var("LANG").unwrap_or_else(|_| "en_US.UTF-8".to_owned());
+        let authority = AuthorityProxy::builder(&connection).build().await?;
+        authority
+            .register_authentication_agent(&subject, &locale, OBJECT_PATH)
+            .await?;
+        Ok(connection)
+    }
+}
+
+// Shared receivers let zbus dispatch cancellation while authentication is waiting.
+#[zbus::interface(name = "org.freedesktop.PolicyKit1.AuthenticationAgent")]
+impl Agent {
+    async fn begin_authentication(
+        &self,
+        action_id: &str,
+        message: &str,
+        icon_name: &str,
+        details: HashMap<&str, &str>,
+        cookie: &str,
+        identities: Vec<Identity<'_>>,
+    ) -> Result<(), PolkitError> {
+        authenticate(
+            self, action_id, message, icon_name, details, cookie, identities,
+        )
+        .await
+    }
+
+    async fn cancel_authentication(&self, cookie: &str) -> Result<(), PolkitError> {
+        cancel_authentication(self, cookie)
+    }
+}
+
+fn session_id() -> std::io::Result<String> {
+    if let Ok(session_id) = systemd::login::get_session(None) {
+        return Ok(session_id);
+    }
+
+    let uid = systemd::login::get_owner_uid(None)?;
+    let mut session = std::ptr::null_mut();
+    // On success, logind returns an allocated C string that the caller frees.
+    unsafe {
+        systemd::ffi_result(libsystemd_sys::login::sd_uid_get_display(uid, &mut session))?;
+        let session_id = CStr::from_ptr(session).to_string_lossy().into_owned();
+        libc::free(session.cast());
+        Ok(session_id)
+    }
 }
 
 pub fn spawn(
@@ -91,7 +164,7 @@ pub fn spawn(
     config: Arc<RwLock<Config>>,
 ) {
     let result = std::thread::Builder::new()
-        .name("iguard-polkit".to_owned())
+        .name("eguard-polkit".to_owned())
         .spawn(move || {
             let runtime = match tokio::runtime::Builder::new_multi_thread()
                 .worker_threads(2)
@@ -100,34 +173,28 @@ pub fn spawn(
             {
                 Ok(runtime) => runtime,
                 Err(error) => {
-                    eprintln!("iguard: could not start the polkit runtime: {error}");
+                    eprintln!("eguard: could not start the polkit runtime: {error}");
                     return;
                 }
             };
 
             runtime.block_on(async move {
-                let builder = polkit_agent_instance(
-                    move || Agent::new(ui, responses, config),
-                    authenticate,
-                    cancel_authentication,
-                );
-
-                match builder.connect(OBJECT_PATH).await {
+                match Agent::new(ui, responses, config).connect().await {
                     Ok(_connection) => std::future::pending::<()>().await,
                     Err(error) => {
-                        eprintln!("iguard: could not register the polkit agent: {error}");
+                        eprintln!("eguard: could not register the polkit agent: {error}");
                     }
                 }
             });
         });
 
     if let Err(error) = result {
-        eprintln!("iguard: could not spawn the polkit thread: {error}");
+        eprintln!("eguard: could not spawn the polkit thread: {error}");
     }
 }
 
 async fn authenticate(
-    agent: &mut Agent,
+    agent: &Agent,
     action_id: &str,
     message: &str,
     _icon_name: &str,
@@ -140,7 +207,7 @@ async fn authenticate(
     let mut session = match PolkitAgentSession::new(user, cookie) {
         Ok(session) => session,
         Err(error) => {
-            eprintln!("iguard: could not start an authentication session: {error}");
+            eprintln!("eguard: could not start an authentication session: {error}");
             return Err(error.into());
         }
     };
@@ -166,22 +233,20 @@ async fn authenticate(
         details,
     };
 
-    if agent
-        .shared
-        .ui
-        .send(UiRequest::Begin { info: info.clone() })
-        .is_err()
-    {
-        return Err(PolkitError::Cancelled);
-    }
-
     let (cancel_tx, mut cancel_rx) = oneshot::channel();
-    agent
-        .shared
-        .cancellations
-        .lock()
-        .expect("cancellation map poisoned")
-        .insert(cookie.to_owned(), cancel_tx);
+    {
+        let mut cancellations = agent
+            .shared
+            .cancellations
+            .lock()
+            .expect("cancellation map poisoned");
+        agent
+            .shared
+            .ui
+            .send(UiRequest::Begin { info: info.clone() })
+            .map_err(|_| PolkitError::Cancelled)?;
+        cancellations.insert(cookie.to_owned(), cancel_tx);
+    }
 
     let ui = agent.shared.ui.clone();
     let responses = agent.shared.responses.clone();
@@ -206,7 +271,7 @@ async fn authenticate(
     result
 }
 
-async fn cancel_authentication(agent: &mut Agent, cookie: &str) -> Result<(), PolkitError> {
+fn cancel_authentication(agent: &Agent, cookie: &str) -> Result<(), PolkitError> {
     let cancellation = agent
         .shared
         .cancellations

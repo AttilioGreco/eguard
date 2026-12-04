@@ -1,15 +1,12 @@
 use std::{
     env, fs, io,
     path::{Path, PathBuf},
-    time::SystemTime,
+    sync::{Arc, RwLock},
+    thread,
+    time::{Duration, SystemTime},
 };
 
-use iced::{
-    Color, Font, Size, Theme,
-    font::{Family, Weight},
-    theme::Palette,
-    window,
-};
+use eframe::egui::{Color32, FontFamily as EguiFontFamily, Vec2, ViewportBuilder, WindowLevel};
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Deserialize, Serialize, Default)]
@@ -54,63 +51,72 @@ impl Default for Appearance {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Palette {
+    pub background: Color32,
+    pub text: Color32,
+    pub primary: Color32,
+    pub success: Color32,
+    pub warning: Color32,
+    pub danger: Color32,
+}
+
 impl Appearance {
-    pub fn theme(&self) -> Theme {
+    pub fn theme(&self) -> Palette {
         let base = builtin_theme(&self.theme);
-        let palette = base.palette();
-        let has_custom_colors = self.background.is_some()
-            || self.text.is_some()
-            || self.primary.is_some()
-            || self.success.is_some()
-            || self.warning.is_some()
-            || self.danger.is_some();
-
-        if !has_custom_colors {
-            return base;
+        Palette {
+            background: parse_color(self.background.as_deref()).unwrap_or(base.background),
+            text: parse_color(self.text.as_deref()).unwrap_or(base.text),
+            primary: parse_color(self.primary.as_deref()).unwrap_or(base.primary),
+            success: parse_color(self.success.as_deref()).unwrap_or(base.success),
+            warning: parse_color(self.warning.as_deref()).unwrap_or(base.warning),
+            danger: parse_color(self.danger.as_deref()).unwrap_or(base.danger),
         }
-
-        Theme::custom(
-            "iguard",
-            Palette {
-                background: parse_color(self.background.as_deref()).unwrap_or(palette.background),
-                text: parse_color(self.text.as_deref()).unwrap_or(palette.text),
-                primary: parse_color(self.primary.as_deref()).unwrap_or(palette.primary),
-                success: parse_color(self.success.as_deref()).unwrap_or(palette.success),
-                warning: parse_color(self.warning.as_deref()).unwrap_or(palette.warning),
-                danger: parse_color(self.danger.as_deref()).unwrap_or(palette.danger),
-            },
-        )
     }
 }
 
-fn builtin_theme(name: &str) -> Theme {
-    match name.trim().to_ascii_lowercase().as_str() {
-        "light" => Theme::Light,
-        "dracula" => Theme::Dracula,
-        "nord" => Theme::Nord,
-        "solarized-light" => Theme::SolarizedLight,
-        "solarized-dark" => Theme::SolarizedDark,
-        "gruvbox-light" => Theme::GruvboxLight,
-        "gruvbox-dark" => Theme::GruvboxDark,
-        "catppuccin-latte" => Theme::CatppuccinLatte,
-        "catppuccin-frappe" => Theme::CatppuccinFrappe,
-        "catppuccin-macchiato" => Theme::CatppuccinMacchiato,
-        "catppuccin-mocha" => Theme::CatppuccinMocha,
-        "tokyo-night" => Theme::TokyoNight,
-        "tokyo-night-storm" => Theme::TokyoNightStorm,
-        "tokyo-night-light" => Theme::TokyoNightLight,
-        "kanagawa-wave" => Theme::KanagawaWave,
-        "kanagawa-dragon" => Theme::KanagawaDragon,
-        "kanagawa-lotus" => Theme::KanagawaLotus,
-        "moonfly" => Theme::Moonfly,
-        "nightfly" => Theme::Nightfly,
-        "oxocarbon" => Theme::Oxocarbon,
-        "ferra" => Theme::Ferra,
-        _ => Theme::Dark,
+fn builtin_theme(name: &str) -> Palette {
+    let [background, text, primary, success, warning, danger] =
+        match name.trim().to_ascii_lowercase().as_str() {
+            "light" => [0xffffff, 0x000000, 0x5865f2, 0x12664f, 0xb77e33, 0xc3423f],
+            "dracula" => [0x282a36, 0xf8f8f2, 0xbd93f9, 0x50fa7b, 0xf1fa8c, 0xff5555],
+            "nord" => [0x2e3440, 0xeceff4, 0x8fbcbb, 0xa3be8c, 0xebcb8b, 0xbf616a],
+            "solarized-light" => [0xfdf6e3, 0x657b83, 0x2aa198, 0x859900, 0xb58900, 0xdc322f],
+            "solarized-dark" => [0x002b36, 0x839496, 0x2aa198, 0x859900, 0xb58900, 0xdc322f],
+            "gruvbox-light" => [0xfbf1c7, 0x282828, 0x458588, 0x98971a, 0xd79921, 0xcc241d],
+            "gruvbox-dark" => [0x282828, 0xfbf1c7, 0x458588, 0x98971a, 0xd79921, 0xcc241d],
+            "catppuccin-latte" => [0xeff1f5, 0x4c4f69, 0x1e66f5, 0x40a02b, 0xdf8e1d, 0xd20f39],
+            "catppuccin-frappe" => [0x303446, 0xc6d0f5, 0x8caaee, 0xa6d189, 0xe5c890, 0xe78284],
+            "catppuccin-macchiato" => [0x24273a, 0xcad3f5, 0x8aadf4, 0xa6da95, 0xeed49f, 0xed8796],
+            "catppuccin-mocha" => [0x1e1e2e, 0xcdd6f4, 0x89b4fa, 0xa6e3a1, 0xf9e2af, 0xf38ba8],
+            "tokyo-night" => [0x1a1b26, 0x9aa5ce, 0x2ac3de, 0x9ece6a, 0xe0af68, 0xf7768e],
+            "tokyo-night-storm" => [0x24283b, 0x9aa5ce, 0x2ac3de, 0x9ece6a, 0xe0af68, 0xf7768e],
+            "tokyo-night-light" => [0xd5d6db, 0x565a6e, 0x166775, 0x485e30, 0x8f5e15, 0x8c4351],
+            "kanagawa-wave" => [0x1f1f28, 0xdcd7ba, 0x7fb4ca, 0x76946a, 0xff9e3b, 0xc34043],
+            "kanagawa-dragon" => [0x181616, 0xc5c9c5, 0x223249, 0x8a9a7b, 0xff9e3b, 0xc4746e],
+            "kanagawa-lotus" => [0xf2ecbc, 0x545464, 0x4d699b, 0x6f894e, 0xe98a00, 0xc84053],
+            "moonfly" => [0x080808, 0xbdbdbd, 0x80a0ff, 0x8cc85f, 0xe3c78a, 0xff5454],
+            "nightfly" => [0x011627, 0xbdc1c6, 0x82aaff, 0xa1cd5e, 0xe3d18a, 0xfc514e],
+            "oxocarbon" => [0x232323, 0xd0d0d0, 0x00b4ff, 0x00c15a, 0xbe95ff, 0xf62d0f],
+            "ferra" => [0x2b292d, 0xfecdb2, 0xd1d1e0, 0xb1b695, 0xf5d76e, 0xe06b75],
+            _ => [0x2b2d31, 0xe6e6e6, 0x5865f2, 0x12664f, 0xffc14e, 0xc3423f],
+        }
+        .map(|rgb: u32| {
+            let [_, r, g, b] = rgb.to_be_bytes();
+            Color32::from_rgb(r, g, b)
+        });
+
+    Palette {
+        background,
+        text,
+        primary,
+        success,
+        warning,
+        danger,
     }
 }
 
-fn parse_color(value: Option<&str>) -> Option<Color> {
+fn parse_color(value: Option<&str>) -> Option<Color32> {
     let value = value?.trim();
     let value = value.strip_prefix('#').unwrap_or(value);
 
@@ -123,20 +129,20 @@ fn parse_color(value: Option<&str>) -> Option<Color> {
             let r = u8::from_str_radix(&value[0..1], 16).ok()? * 17;
             let g = u8::from_str_radix(&value[1..2], 16).ok()? * 17;
             let b = u8::from_str_radix(&value[2..3], 16).ok()? * 17;
-            Some(Color::from_rgba8(r, g, b, 1.0))
+            Some(Color32::from_rgb(r, g, b))
         }
         6 => {
             let r = u8::from_str_radix(&value[0..2], 16).ok()?;
             let g = u8::from_str_radix(&value[2..4], 16).ok()?;
             let b = u8::from_str_radix(&value[4..6], 16).ok()?;
-            Some(Color::from_rgba8(r, g, b, 1.0))
+            Some(Color32::from_rgb(r, g, b))
         }
         8 => {
             let r = u8::from_str_radix(&value[0..2], 16).ok()?;
             let g = u8::from_str_radix(&value[2..4], 16).ok()?;
             let b = u8::from_str_radix(&value[4..6], 16).ok()?;
             let a = u8::from_str_radix(&value[6..8], 16).ok()?;
-            Some(Color::from_rgba8(r, g, b, f32::from(a) / 255.0))
+            Some(Color32::from_rgba_unmultiplied(r, g, b, a))
         }
         _ => None,
     }
@@ -175,36 +181,32 @@ impl Default for WindowConfig {
 }
 
 impl WindowConfig {
-    pub fn size(&self) -> Size {
-        Size::new(
+    pub fn size(&self) -> Vec2 {
+        Vec2::new(
             self.width.clamp(320.0, 4096.0),
             self.height.clamp(200.0, 4096.0),
         )
     }
 
-    pub fn position(&self) -> window::Position {
-        match self.placement {
-            Placement::Default => window::Position::Default,
-            Placement::Center => window::Position::Centered,
-            Placement::Fixed => window::Position::Specific(iced::Point::new(self.x, self.y)),
-        }
-    }
-
-    pub fn settings(&self) -> window::Settings {
-        window::Settings {
-            size: self.size(),
-            position: self.position(),
-            resizable: self.resizable,
-            decorations: self.decorations,
-            closeable: self.closeable,
-            minimizable: self.minimizable,
-            level: if self.always_on_top {
-                window::Level::AlwaysOnTop
+    pub fn viewport(&self, title: &str) -> ViewportBuilder {
+        let viewport = ViewportBuilder::default()
+            .with_app_id("eguard")
+            .with_title(title)
+            .with_transparent(true)
+            .with_inner_size(self.size())
+            .with_resizable(self.resizable)
+            .with_decorations(self.decorations)
+            .with_close_button(self.closeable)
+            .with_minimize_button(self.minimizable)
+            .with_window_level(if self.always_on_top {
+                WindowLevel::AlwaysOnTop
             } else {
-                window::Level::Normal
-            },
-            exit_on_close_request: false,
-            ..window::Settings::default()
+                WindowLevel::Normal
+            });
+        if self.placement == Placement::Fixed {
+            viewport.with_position([self.x, self.y])
+        } else {
+            viewport
         }
     }
 }
@@ -269,7 +271,7 @@ pub struct Text {
 impl Default for Text {
     fn default() -> Self {
         Self {
-            window_title: "iguard".to_owned(),
+            window_title: "eguard".to_owned(),
             title: "Authentication required".to_owned(),
             identity: "Identity".to_owned(),
             waiting: "Waiting for authentication...".to_owned(),
@@ -321,11 +323,10 @@ impl Default for Typography {
 }
 
 impl Typography {
-    pub fn font(&self) -> Font {
-        Font {
-            family: self.font.into(),
-            weight: self.weight.into(),
-            ..Font::DEFAULT
+    pub fn font(&self) -> EguiFontFamily {
+        match self.font {
+            FontFamily::Monospace => EguiFontFamily::Monospace,
+            _ => EguiFontFamily::Proportional,
         }
     }
 }
@@ -339,18 +340,6 @@ pub enum FontFamily {
     Monospace,
     Cursive,
     Fantasy,
-}
-
-impl From<FontFamily> for Family {
-    fn from(family: FontFamily) -> Self {
-        match family {
-            FontFamily::SansSerif => Self::SansSerif,
-            FontFamily::Serif => Self::Serif,
-            FontFamily::Monospace => Self::Monospace,
-            FontFamily::Cursive => Self::Cursive,
-            FontFamily::Fantasy => Self::Fantasy,
-        }
-    }
 }
 
 #[derive(Debug, Clone, Copy, Deserialize, Serialize, Default)]
@@ -368,22 +357,6 @@ pub enum FontWeight {
     Black,
 }
 
-impl From<FontWeight> for Weight {
-    fn from(weight: FontWeight) -> Self {
-        match weight {
-            FontWeight::Thin => Self::Thin,
-            FontWeight::ExtraLight => Self::ExtraLight,
-            FontWeight::Light => Self::Light,
-            FontWeight::Normal => Self::Normal,
-            FontWeight::Medium => Self::Medium,
-            FontWeight::Semibold => Self::Semibold,
-            FontWeight::Bold => Self::Bold,
-            FontWeight::ExtraBold => Self::ExtraBold,
-            FontWeight::Black => Self::Black,
-        }
-    }
-}
-
 pub fn path() -> PathBuf {
     let base = env::var_os("XDG_CONFIG_HOME")
         .map(PathBuf::from)
@@ -391,7 +364,7 @@ pub fn path() -> PathBuf {
         .or_else(|| env::var_os("HOME").map(|home| PathBuf::from(home).join(".config")))
         .unwrap_or_else(|| PathBuf::from("."));
 
-    base.join("iguard").join("config.toml")
+    base.join("eguard").join("config.toml")
 }
 
 pub fn load() -> (Config, Option<SystemTime>) {
@@ -404,7 +377,7 @@ pub fn load() -> (Config, Option<SystemTime>) {
 
         if let Err(error) = write_default(&path, &config) {
             eprintln!(
-                "iguard: could not create the configuration at {}: {error}",
+                "eguard: could not create the configuration at {}: {error}",
                 path.display()
             );
         }
@@ -415,13 +388,35 @@ pub fn load() -> (Config, Option<SystemTime>) {
     (config, modified(&path))
 }
 
+pub fn watch(shared: Arc<RwLock<Config>>, mut last_modified: Option<SystemTime>) -> io::Result<()> {
+    let path = path();
+    thread::Builder::new()
+        .name("eguard-config".to_owned())
+        .spawn(move || {
+            loop {
+                thread::sleep(Duration::from_secs(1));
+                let current = modified(&path);
+                if current != last_modified {
+                    last_modified = current;
+                    if current.is_some()
+                        && let Some(config) = load_from(&path)
+                        && let Ok(mut shared) = shared.write()
+                    {
+                        *shared = config;
+                    }
+                }
+            }
+        })?;
+    Ok(())
+}
+
 pub fn load_from(path: &Path) -> Option<Config> {
     let contents = match fs::read_to_string(path) {
         Ok(contents) => contents,
         Err(error) => {
             if error.kind() != io::ErrorKind::NotFound {
                 eprintln!(
-                    "iguard: could not read the configuration at {}: {error}",
+                    "eguard: could not read the configuration at {}: {error}",
                     path.display()
                 );
             }
@@ -434,7 +429,7 @@ pub fn load_from(path: &Path) -> Option<Config> {
         Ok(config) => Some(config),
         Err(error) => {
             eprintln!(
-                "iguard: invalid configuration at {}: {error}",
+                "eguard: invalid configuration at {}: {error}",
                 path.display()
             );
             None
@@ -455,7 +450,7 @@ fn write_default(path: &Path, config: &Config) -> io::Result<()> {
 
     let body = toml::to_string_pretty(config).map_err(io::Error::other)?;
     let contents = format!(
-        "# iguard configuration\n\
+        "# eguard configuration\n\
          # Los cambios se recargan automáticamente al guardar.\n\
          #\n\
          # appearance.theme: dark, light, dracula, nord, solarized-light,\n\
@@ -522,15 +517,15 @@ mod tests {
     fn parses_hex_colors() {
         assert_eq!(
             parse_color(Some("#0f0")),
-            Some(Color::from_rgba8(0, 255, 0, 1.0))
+            Some(Color32::from_rgb(0, 255, 0))
         );
         assert_eq!(
             parse_color(Some("336699")),
-            Some(Color::from_rgba8(0x33, 0x66, 0x99, 1.0))
+            Some(Color32::from_rgb(0x33, 0x66, 0x99))
         );
         assert_eq!(
             parse_color(Some("#33669980")),
-            Some(Color::from_rgba8(0x33, 0x66, 0x99, 128.0 / 255.0))
+            Some(Color32::from_rgba_unmultiplied(0x33, 0x66, 0x99, 128))
         );
         assert_eq!(parse_color(Some("nope")), None);
     }
@@ -542,7 +537,7 @@ mod tests {
             ..Appearance::default()
         };
 
-        assert_eq!(appearance.theme(), Theme::Dark);
+        assert_eq!(appearance.theme(), builtin_theme("dark"));
     }
 
     #[test]
@@ -578,7 +573,7 @@ mod tests {
             height: 5000.0,
             ..WindowConfig::default()
         };
-        assert_eq!(window.size(), Size::new(320.0, 4096.0));
+        assert_eq!(window.size(), Vec2::new(320.0, 4096.0));
 
         assert_eq!(
             Behavior {
@@ -600,15 +595,15 @@ mod tests {
 
     #[test]
     fn custom_theme_overrides_only_selected_palette_slots() {
-        let base = Theme::Nord.palette();
+        let base = builtin_theme("nord");
         let appearance = Appearance {
             theme: "nord".to_owned(),
             primary: Some("#123456".to_owned()),
             ..Appearance::default()
         };
-        let customized = appearance.theme().palette();
+        let customized = appearance.theme();
 
-        assert_eq!(customized.primary, Color::from_rgba8(0x12, 0x34, 0x56, 1.0));
+        assert_eq!(customized.primary, Color32::from_rgb(0x12, 0x34, 0x56));
         assert_eq!(customized.background, base.background);
         assert_eq!(customized.text, base.text);
         assert_eq!(customized.success, base.success);

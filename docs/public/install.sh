@@ -1,15 +1,15 @@
 #!/usr/bin/env bash
 #
-# iguard installer
+# eguard installer
 #
 # Usage:
-#   curl -fsSL https://dantescur.github.io/iguard/install.sh | bash
-#   curl -fsSL https://dantescur.github.io/iguard/install.sh | bash -s -- --system
+#   curl -fsSL https://attiliogreco.github.io/eguard/install.sh | bash
+#   curl -fsSL https://attiliogreco.github.io/eguard/install.sh | bash -s -- --system
 #   ./install.sh --version v0.1.0
 #
 # Release assets are expected at:
-#   https://github.com/<repo>/releases/download/<tag>/iguard-<tag>-<target>.tar.gz
-#   https://github.com/<repo>/releases/download/<tag>/SHA256SUMS
+#   https://github.com/AttilioGreco/eguard/releases/download/<tag>/eguard-<tag>-<target>.tar.gz
+#   https://github.com/AttilioGreco/eguard/releases/download/<tag>/SHA256SUMS
 #
 # The checksum is fetched from the same release as the archive. It detects
 # corrupt downloads; it does not prove that the release itself is trustworthy.
@@ -21,10 +21,10 @@ fi
 
 set -euo pipefail
 
-REPO="${IGUARD_REPO:-Dantescur/iguard}"
-VERSION="${IGUARD_VERSION:-}"
-BASE_URL="${IGUARD_BASE_URL:-}"
-INSTALL_DIR="${IGUARD_INSTALL_DIR:-}"
+REPO="${EGUARD_REPO:-AttilioGreco/eguard}"
+VERSION="${EGUARD_VERSION:-}"
+BASE_URL="${EGUARD_BASE_URL:-}"
+INSTALL_DIR="${EGUARD_INSTALL_DIR:-}"
 
 SYSTEM=0
 AUTOSTART=1
@@ -72,7 +72,7 @@ tildify() {
 
 usage() {
     cat <<'EOF'
-Install iguard, a graphical Polkit authentication agent.
+Install eguard, a graphical Polkit authentication agent.
 
 Usage:
   install.sh [options]
@@ -86,14 +86,14 @@ Options:
   --prefix DIR       Install the binary into DIR (alias: --dir)
   --no-autostart     Do not install the desktop autostart entry
   --no-verify        Skip SHA-256 checksum verification
-  --uninstall        Remove iguard and its autostart entry
+  --uninstall        Remove eguard and its autostart entry
   -h, --help         Show this help
 
 Environment:
-  IGUARD_REPO         GitHub repository (default: Dantescur/iguard)
-  IGUARD_VERSION      Release tag to install (default: latest)
-  IGUARD_INSTALL_DIR  Binary directory (default: ~/.local/bin)
-  IGUARD_BASE_URL     Override the release download base URL
+  EGUARD_REPO         GitHub repository (default: AttilioGreco/eguard)
+  EGUARD_VERSION      Release tag to install (default: latest)
+  EGUARD_INSTALL_DIR  Binary directory (default: ~/.local/bin)
+  EGUARD_BASE_URL     Override the release download base URL
   NO_COLOR            Disable colored output
 
 Checksums are downloaded from the same release and detect corrupt downloads,
@@ -138,7 +138,7 @@ while [ $# -gt 0 ]; do
     shift
 done
 
-[ "$(uname -s)" = Linux ] || die "iguard only supports Linux"
+[ "$(uname -s)" = Linux ] || die "eguard only supports Linux"
 
 if [ "$SYSTEM" -eq 1 ]; then
     [ "$(id -u)" -eq 0 ] || die "--system requires root; try: curl -fsSL <url> | sudo bash -s -- --system"
@@ -165,8 +165,8 @@ case "$INSTALL_DIR" in
     *) die "install directory must be an absolute path: $INSTALL_DIR" ;;
 esac
 
-BIN=$INSTALL_DIR/iguard
-DESKTOP=$AUTOSTART_DIR/iguard.desktop
+BIN=$INSTALL_DIR/eguard
+DESKTOP=$AUTOSTART_DIR/eguard.desktop
 
 if [ "$SYSTEM" -eq 1 ]; then
     other_home=${HOME:-}
@@ -177,12 +177,12 @@ if [ "$SYSTEM" -eq 1 ]; then
     other_bin=
     other_desktop=
     if [ -n "$other_home" ]; then
-        other_bin=$other_home/.local/bin/iguard
-        other_desktop=$other_home/.config/autostart/iguard.desktop
+        other_bin=$other_home/.local/bin/eguard
+        other_desktop=$other_home/.config/autostart/eguard.desktop
     fi
 else
-    other_bin=/usr/local/bin/iguard
-    other_desktop=/etc/xdg/autostart/iguard.desktop
+    other_bin=/usr/local/bin/eguard
+    other_desktop=/etc/xdg/autostart/eguard.desktop
 fi
 
 if [ "$UNINSTALL" -eq 1 ]; then
@@ -217,7 +217,7 @@ if [ "$UNINSTALL" -eq 1 ]; then
         if [ "$other_exists" -eq 1 ]; then
             exit 1
         fi
-        step "iguard is not installed in this scope"
+        step "eguard is not installed in this scope"
     fi
 
     step "configuration files were left untouched"
@@ -231,7 +231,7 @@ case "$(uname -m)" in
 esac
 
 if [ -f /etc/alpine-release ] || { need ldd && ldd --version 2>&1 | grep -qi musl; }; then
-    die "prebuilt iguard binaries require glibc; build from source on musl systems"
+    die "prebuilt eguard binaries require glibc; build from source on musl systems"
 fi
 
 if need curl; then
@@ -341,11 +341,11 @@ if [ "$VERSION" = latest ]; then
 fi
 
 if [ -z "$VERSION" ]; then
-    [ -z "$BASE_URL" ] || die "IGUARD_VERSION is required when IGUARD_BASE_URL is set"
+    [ -z "$BASE_URL" ] || die "EGUARD_VERSION is required when EGUARD_BASE_URL is set"
     VERSION=$(latest_tag)
 fi
 
-ASSET="iguard-$VERSION-$TARGET.tar.gz"
+ASSET="eguard-$VERSION-$TARGET.tar.gz"
 
 if [ -n "$BASE_URL" ]; then
     RELEASE_URL=${BASE_URL%/}
@@ -354,7 +354,7 @@ else
 fi
 
 ASSET_URL=$RELEASE_URL/$ASSET
-TMP=$(mktemp -d "${TMPDIR:-/tmp}/iguard.XXXXXX")
+TMP=$(mktemp -d "${TMPDIR:-/tmp}/eguard.XXXXXX")
 trap 'rm -rf "$TMP"' EXIT
 
 step "downloading $ASSET ($VERSION)"
@@ -416,11 +416,11 @@ fi
 
 tar -xzf "$TMP/$ASSET" -C "$TMP" --no-same-owner
 
-if [ -f "$TMP/iguard" ]; then
-    SOURCE=$TMP/iguard
+if [ -f "$TMP/eguard" ]; then
+    SOURCE=$TMP/eguard
 else
-    SOURCE=$(find "$TMP" -maxdepth 3 -type f -name iguard | head -n 1 || true)
-    [ -n "$SOURCE" ] || die "iguard binary not found in $ASSET"
+    SOURCE=$(find "$TMP" -maxdepth 3 -type f -name eguard | head -n 1 || true)
+    [ -n "$SOURCE" ] || die "eguard binary not found in $ASSET"
 fi
 
 if [ -e "$BIN" ]; then
@@ -440,7 +440,7 @@ if [ "$AUTOSTART" -eq 1 ]; then
     cat > "$DESKTOP" <<EOF
 [Desktop Entry]
 Type=Application
-Name=iguard Polkit Authentication Agent
+Name=eguard Polkit Authentication Agent
 Comment=Authenticate requests for system authorization
 Exec=$desktop_exec
 Terminal=false
@@ -455,20 +455,20 @@ if ! need pkaction; then
     warn "polkit does not appear to be installed"
 fi
 if [ -z "${DBUS_SESSION_BUS_ADDRESS:-}" ]; then
-    warn "no session D-Bus address found; start iguard from a graphical desktop session"
+    warn "no session D-Bus address found; start eguard from a graphical desktop session"
 fi
 if [ -z "${WAYLAND_DISPLAY:-}" ] && [ -z "${DISPLAY:-}" ]; then
-    warn "no graphical display detected; start iguard from a desktop session"
+    warn "no graphical display detected; start eguard from a desktop session"
 fi
 
 if need pgrep; then
-    if pgrep -x iguard >/dev/null 2>&1; then
-        warn "iguard is already running; the new version will take effect on the next start"
+    if pgrep -x eguard >/dev/null 2>&1; then
+        warn "eguard is already running; the new version will take effect on the next start"
     fi
 
     for agent in polkit-gnome-authentication-agent-1 polkit-kde-authentication-agent-1 lxpolkit mate-polkit xfce-polkit; do
         if pgrep -f "$agent" >/dev/null 2>&1; then
-            warn "another Polkit agent is running ($agent); iguard may conflict with it"
+            warn "another Polkit agent is running ($agent); eguard may conflict with it"
         fi
     done
 fi
@@ -479,9 +479,9 @@ case ":$PATH:" in
 esac
 
 printf '\n'
-success "iguard $VERSION installed"
+success "eguard $VERSION installed"
 step "start it now with: $(tildify "$BIN") &"
 if [ "$AUTOSTART" -eq 1 ]; then
     step "it will also start automatically at your next login"
 fi
-step "do not run iguard alongside another Polkit authentication agent"
+step "do not run eguard alongside another Polkit authentication agent"

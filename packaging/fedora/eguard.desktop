@@ -1,8 +1,8 @@
 [Desktop Entry]
 Type=Application
-Name=iguard Polkit Authentication Agent
+Name=eguard Polkit Authentication Agent
 Comment=Authenticate requests for system authorization
-Exec=iguard
+Exec=eguard
 Terminal=false
 NoDisplay=true
 X-GNOME-Autostart-enabled=true

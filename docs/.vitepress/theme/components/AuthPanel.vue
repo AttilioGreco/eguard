@@ -75,7 +75,7 @@
   border: 1px solid var(--vp-c-divider);
   border-radius: 12px;
   background: var(--vp-c-bg-elv);
-  box-shadow: var(--iguard-shadow);
+  box-shadow: var(--eguard-shadow);
   transform: rotate(-1.5deg);
 }
 
@@ -99,7 +99,7 @@
   flex: 1;
   overflow: hidden;
   color: var(--vp-c-text-3);
-  font-family: var(--iguard-font-mono);
+  font-family: var(--eguard-font-mono);
   font-size: 9px;
   letter-spacing: 0.04em;
   text-overflow: ellipsis;
@@ -121,7 +121,7 @@
 .auth-panel__eyebrow {
   margin: 0 0 8px;
   color: var(--vp-c-brand-1);
-  font-family: var(--iguard-font-mono);
+  font-family: var(--eguard-font-mono);
   font-size: 9px;
   letter-spacing: 0.14em;
   text-transform: uppercase;
@@ -130,7 +130,7 @@
 .auth-panel__title {
   margin: 0;
   color: var(--vp-c-text-1);
-  font-family: var(--iguard-font-display);
+  font-family: var(--eguard-font-display);
   font-size: 23px;
   letter-spacing: -0.03em;
   line-height: 1.1;
@@ -144,7 +144,7 @@
   border-radius: 5px;
   background: var(--vp-c-bg-soft);
   color: var(--vp-c-text-2);
-  font-family: var(--iguard-font-mono);
+  font-family: var(--eguard-font-mono);
   font-size: 10px;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -162,7 +162,7 @@
 
 .auth-panel__label {
   color: var(--vp-c-text-3);
-  font-family: var(--iguard-font-mono);
+  font-family: var(--eguard-font-mono);
   font-size: 9px;
   letter-spacing: 0.08em;
   text-transform: uppercase;
@@ -186,7 +186,7 @@
   width: 1px;
   height: 14px;
   background: var(--vp-c-brand-1);
-  animation: iguard-caret 1.15s steps(1) infinite;
+  animation: eguard-caret 1.15s steps(1) infinite;
 }
 
 .auth-panel__actions {
@@ -199,7 +199,7 @@
 .auth-panel__button {
   padding: 7px 12px;
   border-radius: 5px;
-  font-family: var(--iguard-font-mono);
+  font-family: var(--eguard-font-mono);
   font-size: 10px;
   letter-spacing: 0.03em;
 }
@@ -223,7 +223,7 @@
   border-top: 1px solid var(--vp-c-divider);
   background: var(--vp-c-bg-soft);
   color: var(--vp-c-text-3);
-  font-family: var(--iguard-font-mono);
+  font-family: var(--eguard-font-mono);
   font-size: 9px;
 }
 
@@ -232,7 +232,7 @@
   height: 5px;
   border-radius: 50%;
   background: var(--vp-c-tip-1);
-  animation: iguard-pulse 2.4s ease-out infinite;
+  animation: eguard-pulse 2.4s ease-out infinite;
 }
 
 .auth-panel__attempt {
@@ -261,14 +261,14 @@
   z-index: 2;
   margin: 18px 0 0;
   color: var(--vp-c-text-3);
-  font-family: var(--iguard-font-mono);
+  font-family: var(--eguard-font-mono);
   font-size: 9px;
   letter-spacing: 0.12em;
   text-align: center;
   text-transform: uppercase;
 }
 
-@keyframes iguard-caret {
+@keyframes eguard-caret {
   0%,
   49% {
     opacity: 1;
@@ -280,7 +280,7 @@
   }
 }
 
-@keyframes iguard-pulse {
+@keyframes eguard-pulse {
   0%,
   100% {
     box-shadow: 0 0 0 0 var(--vp-c-tip-soft);

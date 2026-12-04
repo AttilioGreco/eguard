@@ -1,6 +1,6 @@
 # How it works
 
-iguard is a thin bridge between Polkit and an Iced GUI. It runs two nearly independent halves that communicate over channels.
+eguard is a thin bridge between Polkit and an egui dialog. It runs two nearly independent halves that communicate over channels.
 
 ## The two halves
 
@@ -8,7 +8,7 @@ iguard is a thin bridge between Polkit and an Iced GUI. It runs two nearly indep
 ┌──────────────────────────────┐        ┌──────────────────────────────┐
 │  Polkit side (agent.rs)      │        │  GUI side (app.rs)           │
 │                              │        │                              │
-│  zbus-polkit-agent           │        │  iced::daemon                │
+│  zbus-polkit-agent           │        │  eframe::run_native         │
 │  polkit_agent_instance()     │        │  single dialog window        │
 │  PolkitAgentSession          │        │  prompts, submits, cancels   │
 │  on a dedicated thread +     │        │                              │
@@ -26,10 +26,10 @@ iguard is a thin bridge between Polkit and an Iced GUI. It runs two nearly indep
            └───────────────────────────────────────┘
 ```
 
-- **`agent.rs`** spawns a dedicated OS thread (`"iguard-polkit"`), builds a small multi-threaded Tokio runtime (`worker_threads = 2`), and runs the `zbus-polkit-agent` loop there. This keeps D-Bus work off the GUI thread entirely.
-- **`app.rs`** is the Iced daemon. It owns the window, the password field, and the lifecycle of a single dialog. It receives `UiRequest` values from the agent and replies through `oneshot` senders stored in a shared map keyed by the Polkit cookie.
+- **`agent.rs`** spawns a dedicated OS thread (`"eguard-polkit"`), builds a small multi-threaded Tokio runtime (`worker_threads = 2`), and runs the `zbus-polkit-agent` loop there. This keeps D-Bus work off the GUI thread entirely.
+- **`main.rs`** waits for an authentication request and runs an eframe window on the main thread. **`app.rs`** draws the rounded card over a transparent window, drains `UiRequest` values while the dialog is open, and replies through `oneshot` senders keyed by the Polkit cookie.
 
-The two sides share nothing except the channels and a `Config` behind an `Arc<RwLock<Config>>` (so config reloads on the GUI side are visible to the agent side, e.g. for `max_attempts` and localized strings).
+The two sides share nothing except the channels and a `Config` behind an `Arc<RwLock<Config>>` (so both sides see config reloads, including changes to `max_attempts` and localized strings).
 
 ## Registration
 
@@ -46,42 +46,43 @@ polkit_agent_instance(
 and connects it to the system bus at:
 
 ```
-/org/iguard/PolicyKit1/AuthenticationAgent
+/org/eguard/PolicyKit1/AuthenticationAgent
 ```
 
-`connect` returns once the agent is registered as the session agent for the caller's session. From that point on, Polkit routes authorization requests to iguard.
+`connect` returns once the agent is registered as the session agent for the caller's session. From that point on, Polkit routes authorization requests to eguard.
 
-If `connect` fails (e.g. another agent is registered), the error is printed to stderr and the thread exits; the GUI keeps running but never receives requests.
+If `connect` fails (e.g. another agent is registered), the error is printed to stderr and the thread exits; the request channel closes and the process exits.
 
 ## The authentication flow
 
-When something asks Polkit for an action that requires authentication, Polkit calls iguard's `authenticate` callback. Step by step:
+When something asks Polkit for an action that requires authentication, Polkit calls eguard's `authenticate` callback. Step by step:
 
 1. **`authenticate`** receives the action ID, message, details, cookie, and a list of candidate identities.
-2. iguard takes the **first Unix user identity** and opens a `PolkitAgentSession` for it.
+2. eguard takes the **first Unix user identity** and opens a `PolkitAgentSession` for it.
 3. It reads the current config (`max_attempts`, localized `Text`) under the shared lock.
 4. It sends **`UiRequest::Begin { info }`** to the GUI. The GUI opens a window and shows a "waiting" state.
 5. A **cancellation `oneshot`** is registered in the `cancellations` map keyed by cookie.
 6. **`run_session`** drives the polkit session in a loop:
    - It `select!`s between the session's next message and the cancellation signal (cancellation is `biased`, so it wins ties).
-   - `SessionMessage::Request` → a password prompt. iguard registers a `oneshot` responder in the `ResponderMap` and sends **`UiRequest::Prompt`** to the GUI.
+   - `SessionMessage::Request` → a password prompt. eguard registers a `oneshot` responder in the `ResponderMap` and sends **`UiRequest::Prompt`** to the GUI.
    - `SessionMessage::Info` / `::Error` → forwarded as **`UiRequest::Notice`**.
    - `SessionMessage::Complete` → the attempt finished.
 7. The GUI collects the password and sends **`UiResponse::Password(...)`** (or **`UiResponse::Cancel`**) back through the `oneshot`.
-8. On `Password`, iguard calls `session.response(...)`. On `Cancel`, it returns `PolkitError::Cancelled`.
+8. On `Password`, eguard calls `session.response(...)`. On `Cancel`, it returns `PolkitError::Cancelled`.
 9. When the session completes:
    - **success** → `UiRequest::Close { success: true }`, GUI closes the window.
    - **failure** → if `attempts < max_attempts`, `session.restart()` and loop again with a retry notice; otherwise `Close { success: false }` and `PolkitError::Failed`.
 
 ## Cancellation
 
-There are three ways an authentication gets cancelled, and they all converge:
+Authentication can be cancelled in these ways.
 
 | Trigger | Path |
 |---------|------|
 | User clicks **Cancel** | GUI sends `UiResponse::Cancel` → `run_session` returns `PolkitError::Cancelled` |
 | User presses **Esc** (if `behavior.close_on_escape`) | Same as Cancel |
-| Window is closed | `Message::WindowClosed` → `cancel_dialog` sends `UiResponse::Cancel` |
+| Window is closed | GUI sends `UiResponse::Cancel` |
+| A new request arrives | GUI cancels the previous dialog before opening the new one |
 | Polkit itself cancels (`cancel_authentication`) | `cancellations[cookie].send(())` → `select!` branch in `run_session` fires |
 
 In every case the agent sends a final `UiRequest::Close { success: false, error }` so the GUI reliably tears down the dialog, and the responder map entry is removed so nothing leaks.
@@ -92,17 +93,11 @@ In every case the agent sends a final `UiRequest::Close { success: false, error 
 
 Both halves read the same `Arc<RwLock<Config>>`:
 
-- The **GUI** side (`app.rs`) holds a `config_path` and the last-seen `SystemTime`. Every second (`Message::Tick`) it stats the file. If the mtime changed and the file parses, it swaps in the new `Config`, updates the shared copy, recomputes the theme, and diffs the `[window]` section to apply window changes (resize, decorations, level, or reopen when placement/closeable/minimizable change).
+- The config watcher checks the file modification time every second, including when no dialog is open. If the file changed and parses successfully, it replaces the shared config. An open dialog reads the new appearance and applies changed window settings where the window system supports them.
 - The **agent** side (`agent.rs`) reads the shared config at the start of each `authenticate` call, so a reload between two authentications affects the next one (attempt limit, localized strings).
 
 A parse error is logged and the previous config stays in effect — editing the file never breaks a running dialog.
 
 ## Why a separate thread and runtime?
 
-Iced's daemon already runs a Tokio runtime (via the `tokio` feature), so in principle the agent could share it. iguard doesn't, for isolation:
-
-- D-Bus dispatch and session handling are bursty and shouldn't compete with rendering.
-- If the polkit side panics, the GUI keeps running and the failure is visible in stderr rather than tearing down the window.
-- The agent's `run_session` future can be cancelled cleanly without touching Iced's executor.
-
-The cost is one extra OS thread and a two-worker runtime, which is negligible for a dialog that lives for a few seconds at a time.
+eframe runs the native window loop on the main thread. The agent uses a dedicated Tokio runtime for D-Bus dispatch and Polkit session handling.

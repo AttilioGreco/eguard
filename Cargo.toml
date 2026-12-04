@@ -1,14 +1,23 @@
 [package]
-name = "iguard"
+name = "eguard"
 version = "0.1.0"
 edition = "2024"
 license = "MIT"
 description = "Graphical Polkit authentication agent for Linux desktop sessions"
 
 [dependencies]
-iced = { version = "0.14", features = ["tokio"] }
+eframe = { version = "0.37", default-features = false, features = ["glow", "wayland", "x11", "default_fonts"] }
+libc = "0.2"
+libsystemd-sys = "0.9.4"
 serde = { version = "1", features = ["derive"] }
+systemd = "0.10.1"
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync"] }
-tokio-stream = "0.1"
 toml = "0.9"
+zbus = "5.15.0"
 zbus-polkit-agent = "0.4"
+zbus_polkit = "5.0.0"
+
+[profile.release]
+lto = true
+codegen-units = 1
+strip = true

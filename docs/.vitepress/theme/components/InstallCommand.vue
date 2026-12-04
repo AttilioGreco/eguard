@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { ref } from 'vue'
 
-const command = 'curl -fsSL https://dantescur.github.io/iguard/install.sh | bash'
+const command = 'curl -fsSL https://attiliogreco.github.io/eguard/install.sh | bash'
 const copied = ref(false)
 let resetTimer: ReturnType<typeof setTimeout> | undefined
 
@@ -20,11 +20,11 @@ async function copy() {
 </script>
 
 <template>
-  <div class="iguard-command">
-    <span class="iguard-command__prompt" aria-hidden="true">$</span>
-    <code class="iguard-command__code">{{ command }}</code>
+  <div class="eguard-command">
+    <span class="eguard-command__prompt" aria-hidden="true">$</span>
+    <code class="eguard-command__code">{{ command }}</code>
     <button
-      class="iguard-command__copy"
+      class="eguard-command__copy"
       type="button"
       :aria-label="copied ? 'Copied' : 'Copy install command'"
       @click="copy"
@@ -35,7 +35,7 @@ async function copy() {
 </template>
 
 <style scoped>
-.iguard-command {
+.eguard-command {
   display: flex;
   align-items: center;
   gap: 10px;
@@ -48,27 +48,27 @@ async function copy() {
   background: var(--vp-c-bg-soft);
 }
 
-.iguard-command__prompt {
+.eguard-command__prompt {
   color: var(--vp-c-brand-1);
-  font-family: var(--iguard-font-mono);
+  font-family: var(--eguard-font-mono);
 }
 
-.iguard-command__code {
+.eguard-command__code {
   flex: 1;
   min-width: 0;
   overflow-x: auto;
   color: var(--vp-c-text-2);
-  font-family: var(--iguard-font-mono);
+  font-family: var(--eguard-font-mono);
   font-size: 0.78rem;
   scrollbar-width: none;
   white-space: nowrap;
 }
 
-.iguard-command__code::-webkit-scrollbar {
+.eguard-command__code::-webkit-scrollbar {
   display: none;
 }
 
-.iguard-command__copy {
+.eguard-command__copy {
   flex-shrink: 0;
   padding: 5px 9px;
   border: 1px solid var(--vp-c-divider);
@@ -76,7 +76,7 @@ async function copy() {
   background: var(--vp-c-bg);
   color: var(--vp-c-text-2);
   cursor: pointer;
-  font-family: var(--iguard-font-mono);
+  font-family: var(--eguard-font-mono);
   font-size: 0.68rem;
   letter-spacing: 0.04em;
   text-transform: uppercase;
@@ -85,12 +85,12 @@ async function copy() {
     color 160ms ease;
 }
 
-.iguard-command__copy:hover {
+.eguard-command__copy:hover {
   border-color: var(--vp-c-brand-1);
   color: var(--vp-c-brand-1);
 }
 
-.iguard-command__copy:focus-visible {
+.eguard-command__copy:focus-visible {
   outline: 2px solid var(--vp-c-brand-1);
   outline-offset: 2px;
 }

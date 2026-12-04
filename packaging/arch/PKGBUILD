@@ -1,0 +1,34 @@
+# Maintainer: Attilio Greco
+pkgname=eguard-git
+pkgver=r0.1.0.0.g0000000
+pkgrel=1
+pkgdesc='Polkit authentication agent with an egui interface'
+arch=('x86_64' 'aarch64')
+url='https://github.com/AttilioGreco/eguard'
+license=('MIT' 'GPL-3.0-or-later')
+makedepends=('cargo' 'git')
+depends=('polkit' 'glibc' 'gcc-libs' 'systemd-libs')
+provides=('eguard')
+conflicts=('eguard')
+options=(!debug)
+source=("git+https://github.com/AttilioGreco/eguard.git")
+sha256sums=('SKIP')
+
+pkgver() {
+  cd eguard
+  ( set -o pipefail
+    git describe --long --tags --abbrev=7 2>/dev/null | sed 's/^v//;s/\([^-]*-g\)/r\1/;s/-/./g' ||
+    printf 'r%s.%s' "$(git rev-list --count HEAD)" "$(git rev-parse --short=7 HEAD)" )
+}
+
+build() {
+  cd eguard
+  cargo build --release --locked
+}
+
+package() {
+  cd eguard
+  install -Dm755 target/release/eguard "$pkgdir/usr/bin/eguard"
+  install -Dm644 packaging/systemd/eguard.service "$pkgdir/usr/lib/systemd/user/eguard.service"
+  install -Dm644 LICENSE "$pkgdir/usr/share/licenses/eguard-git/LICENSE"
+}

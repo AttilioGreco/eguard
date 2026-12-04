@@ -1,47 +1,24 @@
-use std::{
-    path::PathBuf,
-    sync::{Arc, RwLock},
-    time::{Duration, SystemTime},
-};
+use std::{sync::RwLock, time::Duration};
 
-use iced::{
-    Background, Border, Color, Element, Length, Shadow, Subscription, Task,
-    keyboard::{self, Key, key::Named},
-    time,
-    widget::{Id, button, column, container, operation, row, text, text_input},
-    window,
+use eframe::egui::{
+    self, Button, Color32, Context, FontId, Frame, Id, Key, Layout, RichText, Stroke, StrokeKind,
+    TextEdit, Ui, Vec2, ViewportBuilder, ViewportCommand,
 };
 use tokio::sync::{mpsc, oneshot};
-use tokio_stream::wrappers::UnboundedReceiverStream;
 
 use crate::{
-    agent::{self, AuthInfo, UiRequest, UiResponse},
-    config::{self, Config},
+    agent::{AuthInfo, ResponderMap, UiRequest, UiResponse},
+    config::{Config, Palette, Placement},
 };
 
-fn password_id() -> Id {
-    Id::new("iguard-password")
-}
-
-pub struct App {
-    window: Option<window::Id>,
-    dialog: Option<Dialog>,
-    responses: agent::ResponderMap,
+pub struct App<'a> {
+    requests: &'a mut mpsc::UnboundedReceiver<UiRequest>,
+    next: &'a mut Option<AuthInfo>,
+    responses: &'a ResponderMap,
+    shared_config: &'a RwLock<Config>,
     config: Config,
-    shared_config: Arc<RwLock<Config>>,
-    config_path: PathBuf,
-    config_modified: Option<SystemTime>,
-    theme: iced::Theme,
-}
-
-impl App {
-    pub fn window_title(&self) -> String {
-        self.config.text.window_title.clone()
-    }
-
-    pub fn theme(&self) -> iced::Theme {
-        self.theme.clone()
-    }
+    viewport: ViewportBuilder,
+    dialog: Option<Dialog>,
 }
 
 struct Dialog {
@@ -56,406 +33,38 @@ struct Dialog {
     responder: Option<oneshot::Sender<UiResponse>>,
 }
 
-#[derive(Debug, Clone)]
-pub enum Message {
-    Agent(UiRequest),
-    PasswordChanged(String),
-    Submit,
-    Cancel,
-    Escape,
-    Tick,
-    WindowOpened(window::Id),
-    WindowClosed(window::Id),
-    CloseRequested(window::Id),
+fn password_id() -> Id {
+    Id::unique("eguard-password")
 }
 
-pub fn boot() -> (App, Task<Message>) {
-    let (ui_tx, ui_rx) = mpsc::unbounded_channel();
-    let responses = agent::ResponderMap::default();
-    let (config, config_modified) = config::load();
-    let config_path = config::path();
-    let shared_config = Arc::new(RwLock::new(config.clone()));
-    let theme = config.appearance.theme();
-    agent::spawn(ui_tx, responses.clone(), shared_config.clone());
+fn take_responder(responses: &ResponderMap, cookie: &str) -> Option<oneshot::Sender<UiResponse>> {
+    responses.lock().ok()?.remove(cookie)
+}
 
-    let requests = UnboundedReceiverStream::new(ui_rx);
+pub fn cancel_pending(responses: &ResponderMap, cookie: &str) {
+    if let Some(responder) = take_responder(responses, cookie) {
+        let _ = responder.send(UiResponse::Cancel);
+    }
+}
 
-    (
-        App {
-            window: None,
-            dialog: None,
+impl<'a> App<'a> {
+    pub fn new(
+        info: AuthInfo,
+        requests: &'a mut mpsc::UnboundedReceiver<UiRequest>,
+        next: &'a mut Option<AuthInfo>,
+        responses: &'a ResponderMap,
+        shared_config: &'a RwLock<Config>,
+        config: Config,
+        viewport: ViewportBuilder,
+    ) -> Self {
+        Self {
+            requests,
+            next,
             responses,
-            config,
             shared_config,
-            config_path,
-            config_modified,
-            theme,
-        },
-        Task::stream(requests).map(Message::Agent),
-    )
-}
-
-pub fn subscription(_state: &App) -> Subscription<Message> {
-    Subscription::batch([
-        window::close_requests().map(Message::CloseRequested),
-        window::close_events().map(Message::WindowClosed),
-        time::every(Duration::from_secs(1)).map(|_| Message::Tick),
-        keyboard::listen().filter_map(|event| match event {
-            keyboard::Event::KeyPressed {
-                key: Key::Named(Named::Escape),
-                ..
-            } => Some(Message::Escape),
-            _ => None,
-        }),
-    ])
-}
-
-pub fn update(app: &mut App, message: Message) -> Task<Message> {
-    match message {
-        Message::Agent(request) => handle_agent(app, request),
-        Message::PasswordChanged(password) => {
-            if let Some(dialog) = app.dialog.as_mut()
-                && !dialog.busy
-            {
-                dialog.password = password;
-            }
-
-            Task::none()
-        }
-        Message::Submit => submit(app),
-        Message::Cancel => cancel(app),
-        Message::Escape => {
-            if app.config.behavior.close_on_escape && app.dialog.is_some() {
-                cancel(app)
-            } else {
-                Task::none()
-            }
-        }
-        Message::Tick => reload_config(app),
-        Message::WindowOpened(id) => {
-            if app.window == Some(id) && app.dialog.is_some() {
-                focus_window(app, id)
-            } else {
-                Task::none()
-            }
-        }
-        Message::WindowClosed(id) => {
-            if app.window != Some(id) {
-                return Task::none();
-            }
-
-            app.window = None;
-            cancel_dialog(app);
-
-            Task::none()
-        }
-        Message::CloseRequested(id) => {
-            if app.window == Some(id) {
-                cancel(app)
-            } else {
-                Task::none()
-            }
-        }
-    }
-}
-
-pub fn view(app: &App, id: window::Id) -> Element<'_, Message> {
-    if app.window != Some(id) {
-        return container("").into();
-    }
-
-    let Some(dialog) = app.dialog.as_ref() else {
-        return container("").into();
-    };
-
-    let config = &app.config;
-    let typography = &config.typography;
-    let font = typography.font();
-    let palette = app.theme.palette();
-    let ink = Color::from_rgb(0.90, 0.93, 0.97);
-    let muted = Color::from_rgb(0.58, 0.65, 0.74);
-    let surface = Color::from_rgb(0.075, 0.095, 0.13);
-    let inset = Color::from_rgb(0.045, 0.06, 0.085);
-
-    let status: Element<'_, Message> = match (&dialog.notice, dialog.busy) {
-        (Some(notice), _) if dialog.notice_is_error => text(notice)
-            .size(typography.small_size)
-            .font(font)
-            .color(palette.danger)
-            .into(),
-        (Some(notice), _) => text(notice).size(typography.small_size).font(font).into(),
-        (None, true) => text(&config.text.authenticating)
-            .size(typography.small_size)
-            .font(font)
-            .into(),
-        (None, false) => text("").size(typography.small_size).font(font).into(),
-    };
-
-    let can_submit = !dialog.busy && dialog.prompt.is_some() && !dialog.password.is_empty();
-
-    let authenticate = button(
-        text(&config.text.submit)
-            .size(typography.body_size)
-            .font(font),
-    )
-    .style(move |_, status| button::Style {
-        background: Some(Background::Color(if can_submit {
-            palette.primary
-        } else {
-            Color::from_rgb(0.22, 0.28, 0.36)
-        })),
-        text_color: if can_submit { Color::WHITE } else { muted },
-        border: Border {
-            radius: 9.0.into(),
-            ..Border::default()
-        },
-        ..match status {
-            button::Status::Hovered => button::Style {
-                shadow: Shadow {
-                    color: palette.primary.scale_alpha(0.22),
-                    blur_radius: 12.0,
-                    ..Shadow::default()
-                },
-                ..button::Style::default()
-            },
-            _ => button::Style::default(),
-        }
-    })
-    .padding([
-        typography.button_padding_y + 2.0,
-        typography.button_padding_x,
-    ])
-    .width(Length::Fill)
-    .on_press_maybe(can_submit.then_some(Message::Submit));
-
-    let cancel = button(
-        text(&config.text.cancel)
-            .size(typography.body_size)
-            .font(font),
-    )
-    .style(move |_, status| button::Style {
-        background: Some(Background::Color(
-            if matches!(status, button::Status::Hovered) {
-                Color::from_rgb(0.16, 0.19, 0.25)
-            } else {
-                surface
-            },
-        )),
-        text_color: ink,
-        border: Border {
-            radius: 9.0.into(),
-            color: Color::from_rgb(0.20, 0.25, 0.32),
-            width: 1.0,
-        },
-        ..button::Style::default()
-    })
-    .padding([
-        typography.button_padding_y + 2.0,
-        typography.button_padding_x,
-    ])
-    .width(Length::Fill)
-    .on_press(Message::Cancel);
-
-    let header = container(
-        row![
-            text("▣").size(14).color(palette.primary),
-            text("org.freedesktop.PolicyKit1")
-                .size(10)
-                .font(typography.font())
-                .color(muted),
-            iced::widget::Space::new().width(Length::Fill),
-            text("●").size(8).color(palette.success),
-        ]
-        .spacing(9)
-        .align_y(iced::Alignment::Center),
-    )
-    .padding([13, 18])
-    .width(Length::Fill)
-    .style(move |_| container::Style {
-        background: Some(Background::Color(inset)),
-        ..container::Style::default()
-    });
-
-    let mut content = column![
-        text("AUTHORIZATION REQUEST")
-            .size(10)
-            .font(typography.font())
-            .color(palette.primary),
-        text(&config.text.title)
-            .size(typography.title_size + 4.0)
-            .font(font)
-            .color(ink),
-        text(&dialog.info.message)
-            .size(typography.body_size)
-            .font(font)
-            .color(muted),
-    ]
-    .spacing(8);
-
-    if config.behavior.show_action_id && !dialog.info.action_id.is_empty() {
-        content = content.push(
-            container(
-                text(&dialog.info.action_id)
-                    .size(typography.small_size)
-                    .font(typography.font())
-                    .color(muted),
-            )
-            .padding([7, 9])
-            .width(Length::Fill)
-            .style(move |_| container::Style {
-                background: Some(Background::Color(inset)),
-                border: Border {
-                    radius: 5.0.into(),
-                    color: Color::from_rgb(0.16, 0.21, 0.28),
-                    width: 1.0,
-                },
-                ..container::Style::default()
-            }),
-        );
-    }
-
-    if config.behavior.show_details && !dialog.info.details.is_empty() {
-        content = content.push(
-            text(&config.text.details)
-                .size(typography.small_size)
-                .font(font)
-                .color(muted),
-        );
-
-        for (key, value) in &dialog.info.details {
-            content = content.push(
-                text(format!("{key}: {value}"))
-                    .size(typography.small_size)
-                    .font(font)
-                    .color(muted),
-            );
-        }
-    }
-
-    if let Some(prompt) = &dialog.prompt {
-        content = content.push(
-            text(prompt)
-                .size(typography.small_size)
-                .font(font)
-                .color(muted),
-        );
-
-        let mut password = text_input(&config.text.password, &dialog.password)
-            .id(password_id())
-            .padding(typography.input_padding)
-            .size(typography.input_size)
-            .font(font)
-            .secure(!dialog.echo_on)
-            .width(Length::Fill);
-
-        password = password.style(move |_, status| text_input::Style {
-            background: Background::Color(inset),
-            border: Border {
-                radius: 9.0.into(),
-                color: if matches!(status, text_input::Status::Focused { .. }) {
-                    palette.primary
-                } else {
-                    Color::from_rgb(0.20, 0.25, 0.32)
-                },
-                width: 1.0,
-            },
-            icon: muted,
-            placeholder: muted,
-            value: ink,
-            selection: palette.primary,
-        });
-
-        if !dialog.busy {
-            password = password
-                .on_input(Message::PasswordChanged)
-                .on_submit_maybe(config.behavior.submit_on_enter.then_some(Message::Submit));
-        }
-
-        content = content.push(password);
-    } else {
-        content = content.push(
-            text(&config.text.waiting)
-                .size(typography.body_size)
-                .font(font),
-        );
-    }
-
-    let actions = row![
-        iced::widget::Space::new().width(Length::Fill),
-        cancel.width(Length::Shrink),
-        authenticate.width(Length::Shrink)
-    ]
-    .spacing(8);
-    content = content.push(status).push(actions);
-
-    let footer = container(
-        row![
-            text("●").size(8).color(palette.success),
-            text(format!("identity: {}", dialog.info.user_name))
-                .size(9)
-                .font(typography.font())
-                .color(muted),
-            iced::widget::Space::new().width(Length::Fill),
-            text(format!(
-                "attempt {} of {}",
-                dialog.attempt,
-                config.behavior.max_attempts()
-            ))
-            .size(9)
-            .font(typography.font())
-            .color(muted),
-        ]
-        .spacing(8)
-        .align_y(iced::Alignment::Center),
-    )
-    .padding([10, 16])
-    .width(Length::Fill)
-    .style(move |_| container::Style {
-        background: Some(Background::Color(inset)),
-        ..container::Style::default()
-    });
-
-    let card = container(column![
-        header,
-        container(content).padding([22, 22]),
-        footer
-    ])
-    .width(Length::Fill)
-    .style(move |_| container::Style {
-        background: Some(Background::Color(surface)),
-        border: Border {
-            radius: 14.0.into(),
-            color: Color::from_rgb(0.17, 0.23, 0.31),
-            width: 1.0,
-        },
-        shadow: Shadow {
-            color: Color::from_rgba(0.0, 0.0, 0.0, 0.38),
-            blur_radius: 28.0,
-            ..Shadow::default()
-        },
-        ..container::Style::default()
-    });
-
-    container(card)
-        .width(Length::Fill)
-        .height(Length::Fill)
-        .padding(typography.padding)
-        .center_x(Length::Fill)
-        .center_y(Length::Fill)
-        .style(move |_| container::Style {
-            background: Some(Background::Color(Color::from_rgb(0.025, 0.035, 0.052))),
-            ..container::Style::default()
-        })
-        .into()
-}
-
-fn handle_agent(app: &mut App, request: UiRequest) -> Task<Message> {
-    match request {
-        UiRequest::Begin { info } => {
-            cancel_dialog(app);
-            let close_previous = close_window(app);
-
-            app.dialog = Some(Dialog {
+            config,
+            viewport,
+            dialog: Some(Dialog {
                 info,
                 prompt: None,
                 echo_on: false,
@@ -465,255 +74,356 @@ fn handle_agent(app: &mut App, request: UiRequest) -> Task<Message> {
                 busy: false,
                 attempt: 1,
                 responder: None,
-            });
-
-            Task::batch([close_previous, open_window(app)])
+            }),
         }
-        UiRequest::Prompt {
-            info,
-            prompt,
-            echo_on,
-            notice,
-            notice_is_error,
-        } => {
-            let responder = app
-                .responses
-                .lock()
-                .ok()
-                .and_then(|mut responders| responders.remove(&info.cookie));
-            let Some(responder) = responder else {
-                return Task::none();
-            };
+    }
 
-            if let Some(dialog) = app
-                .dialog
-                .as_mut()
-                .filter(|dialog| dialog.info.cookie == info.cookie)
-            {
+    fn cancel(&mut self) {
+        if let Some(dialog) = self.dialog.take()
+            && let Some(responder) = dialog.responder
+        {
+            let _ = responder.send(UiResponse::Cancel);
+        }
+    }
+
+    fn handle_request(&mut self, ctx: &Context, request: UiRequest) {
+        let Some(dialog) = self.dialog.as_mut() else {
+            return;
+        };
+
+        match request {
+            UiRequest::Begin { info } => {
+                *self.next = Some(info);
+                self.cancel();
+            }
+            UiRequest::Prompt {
+                info,
+                prompt,
+                echo_on,
+                notice,
+                notice_is_error,
+            } => {
+                if info.cookie != dialog.info.cookie {
+                    cancel_pending(self.responses, &info.cookie);
+                    return;
+                }
+                let Some(responder) = take_responder(self.responses, &info.cookie) else {
+                    return;
+                };
+
                 dialog.prompt = Some(prompt);
                 dialog.echo_on = echo_on;
                 dialog.password.clear();
                 dialog.notice = notice;
-                if notice_is_error {
-                    dialog.attempt = dialog.attempt.saturating_add(1);
-                }
                 dialog.notice_is_error = notice_is_error;
                 dialog.busy = false;
                 dialog.responder = Some(responder);
-            } else {
-                cancel_dialog(app);
+                if notice_is_error {
+                    dialog.attempt = dialog.attempt.saturating_add(1);
+                }
 
-                app.dialog = Some(Dialog {
-                    info,
-                    prompt: Some(prompt),
-                    echo_on,
-                    password: String::new(),
-                    notice,
-                    notice_is_error,
-                    busy: false,
-                    attempt: 1,
-                    responder: Some(responder),
-                });
+                TextEdit::store_state(ctx, password_id(), Default::default());
+                ctx.send_viewport_cmd(ViewportCommand::Focus);
+                if self.config.behavior.autofocus {
+                    ctx.memory_mut(|memory| memory.request_focus(password_id()));
+                }
             }
-
-            focus_or_open_window(app)
-        }
-        UiRequest::Notice {
-            cookie,
-            notice,
-            is_error,
-        } => {
-            if let Some(dialog) = app.dialog.as_mut()
-                && dialog.info.cookie == cookie
-            {
+            UiRequest::Notice {
+                cookie,
+                notice,
+                is_error,
+            } if cookie == dialog.info.cookie => {
                 dialog.notice = Some(notice);
                 dialog.notice_is_error = is_error;
             }
-
-            Task::none()
-        }
-        UiRequest::Close {
-            cookie,
-            success,
-            error,
-        } => {
-            let is_current = app
-                .dialog
-                .as_ref()
-                .is_some_and(|dialog| dialog.info.cookie == cookie);
-
-            if !is_current {
-                return Task::none();
+            UiRequest::Close {
+                cookie,
+                success,
+                error,
+            } if cookie == dialog.info.cookie => {
+                self.dialog = None;
+                if !success && let Some(error) = error {
+                    eprintln!("eguard: {error}");
+                }
             }
-
-            app.dialog = None;
-
-            if !success && let Some(error) = error {
-                eprintln!("iguard: authentication failed: {error}");
-            }
-
-            close_window(app)
+            _ => {}
         }
     }
-}
 
-fn cancel_dialog(app: &mut App) {
-    if let Some(mut dialog) = app.dialog.take()
-        && let Some(responder) = dialog.responder.take()
-    {
-        let _ = responder.send(UiResponse::Cancel);
+    fn refresh_config(&mut self, ctx: &Context) {
+        let config = self.shared_config.read().unwrap();
+        let previous = &self.config.window;
+        let current = &config.window;
+        if previous != current || self.config.text.window_title != config.text.window_title {
+            let viewport = current.viewport(&config.text.window_title);
+            let (commands, _) = self.viewport.patch(viewport);
+            for command in commands {
+                ctx.send_viewport_cmd(command);
+            }
+            if previous.closeable != current.closeable
+                || previous.minimizable != current.minimizable
+            {
+                ctx.send_viewport_cmd(ViewportCommand::EnableButtons {
+                    close: current.closeable,
+                    minimized: current.minimizable,
+                    maximize: true,
+                });
+            }
+            if previous.placement != current.placement
+                && current.placement == Placement::Center
+                && let Some(command) = ViewportCommand::center_on_screen(ctx)
+            {
+                ctx.send_viewport_cmd(command);
+            }
+            // Leaving fixed placement should allow the same coordinates to be reapplied later.
+            if current.placement != Placement::Fixed {
+                self.viewport.position = None;
+            }
+        }
+        self.config = config.clone();
     }
 }
 
-fn submit(app: &mut App) -> Task<Message> {
-    let Some(dialog) = app.dialog.as_mut() else {
-        return Task::none();
-    };
-
-    if dialog.busy || dialog.prompt.is_none() || dialog.password.is_empty() {
-        return Task::none();
-    }
-
-    let Some(responder) = dialog.responder.take() else {
-        return Task::none();
-    };
-
-    let password = std::mem::take(&mut dialog.password);
-    dialog.busy = true;
-    dialog.notice = None;
-    dialog.notice_is_error = false;
-
-    if responder.send(UiResponse::Password(password)).is_err() {
-        app.dialog = None;
-        return close_window(app);
-    }
-
-    Task::none()
-}
-
-fn cancel(app: &mut App) -> Task<Message> {
-    cancel_dialog(app);
-    close_window(app)
-}
-
-fn open_window(app: &mut App) -> Task<Message> {
-    let (id, open) = window::open(app.config.window.settings());
-    app.window = Some(id);
-
-    Task::batch([open.map(Message::WindowOpened), focus_window(app, id)])
-}
-
-fn focus_or_open_window(app: &mut App) -> Task<Message> {
-    if let Some(id) = app.window {
-        focus_window(app, id)
-    } else {
-        open_window(app)
+impl Drop for App<'_> {
+    fn drop(&mut self) {
+        self.cancel();
     }
 }
 
-fn focus_window(app: &App, id: window::Id) -> Task<Message> {
-    let mut tasks = vec![window::gain_focus(id)];
-
-    if app.config.behavior.autofocus {
-        tasks.push(operation::focus(password_id()));
+impl eframe::App for App<'_> {
+    fn clear_color(&self, _: &egui::Visuals) -> [f32; 4] {
+        [0.0; 4]
     }
 
-    Task::batch(tasks)
+    fn logic(&mut self, ctx: &Context, _: &mut eframe::Frame) {
+        self.refresh_config(ctx);
+        if ctx.input(|input| {
+            input.viewport().close_requested()
+                || (self.config.behavior.close_on_escape && input.key_pressed(Key::Escape))
+        }) {
+            self.cancel();
+        }
+
+        while self.dialog.is_some() {
+            match self.requests.try_recv() {
+                Ok(request) => self.handle_request(ctx, request),
+                Err(mpsc::error::TryRecvError::Empty) => break,
+                Err(mpsc::error::TryRecvError::Disconnected) => self.cancel(),
+            }
+        }
+
+        if self.dialog.is_some() {
+            ctx.request_repaint_after(Duration::from_millis(100));
+        } else {
+            ctx.send_viewport_cmd(ViewportCommand::Close);
+        }
+    }
+
+    fn ui(&mut self, ui: &mut Ui, _: &mut eframe::Frame) {
+        let Some(dialog) = self.dialog.as_mut() else {
+            return;
+        };
+
+        let config = &self.config;
+        let palette = config.appearance.theme();
+        let mut action = DialogAction::None;
+        egui::CentralPanel::default()
+            .frame(Frame::NONE)
+            .show(ui, |ui| {
+                let bounds = ui.max_rect();
+                let padding = config.typography.padding.max(0.0);
+                let card = bounds.shrink(padding.min(bounds.size().min_elem() * 0.5));
+                let border = palette.background.lerp_to_gamma(palette.text, 0.25);
+                let shadow = egui::epaint::Shadow {
+                    offset: [0, 3],
+                    blur: 14,
+                    spread: 0,
+                    color: Color32::from_black_alpha(65),
+                };
+                ui.painter().add(shadow.as_shape(card, 14));
+                ui.painter().rect(
+                    card,
+                    14,
+                    palette.background,
+                    Stroke::new(1.0, border),
+                    StrokeKind::Inside,
+                );
+
+                let content = card.shrink(16.0_f32.min(card.size().min_elem() * 0.5));
+                let mut child = ui.new_child(egui::UiBuilder::new().max_rect(content));
+                child.set_clip_rect(content.intersect(ui.clip_rect()));
+                child.spacing_mut().item_spacing = Vec2::splat(config.typography.spacing.max(0.0));
+                action = dialog.show(&mut child, config, palette, border);
+            });
+
+        match action {
+            DialogAction::None => {}
+            DialogAction::Cancel => self.cancel(),
+            DialogAction::Submit => {
+                if !dialog.submit() {
+                    self.dialog = None;
+                }
+            }
+        }
+        if self.dialog.is_none() {
+            ui.ctx().send_viewport_cmd(ViewportCommand::Close);
+        }
+    }
 }
 
-fn close_window(app: &mut App) -> Task<Message> {
-    if let Some(id) = app.window.take() {
-        window::close(id)
-    } else {
-        Task::none()
-    }
+enum DialogAction {
+    None,
+    Cancel,
+    Submit,
 }
 
-fn reload_config(app: &mut App) -> Task<Message> {
-    let modified = config::modified(&app.config_path);
-
-    if modified == app.config_modified {
-        return Task::none();
+impl Dialog {
+    fn can_submit(&self) -> bool {
+        !self.busy && self.responder.is_some() && !self.password.is_empty()
     }
 
-    app.config_modified = modified;
+    fn submit(&mut self) -> bool {
+        let Some(responder) = self.responder.take() else {
+            return false;
+        };
 
-    if modified.is_none() {
-        return Task::none();
+        self.busy = true;
+        self.notice = None;
+        self.notice_is_error = false;
+        responder
+            .send(UiResponse::Password(std::mem::take(&mut self.password)))
+            .is_ok()
     }
 
-    let Some(config) = config::load_from(&app.config_path) else {
-        return Task::none();
-    };
+    fn show(
+        &mut self,
+        ui: &mut Ui,
+        config: &Config,
+        palette: Palette,
+        border: Color32,
+    ) -> DialogAction {
+        let typography = &config.typography;
+        let text = &config.text;
+        let font = |size| FontId::new(size, typography.font());
+        let label = |value: &str, size| RichText::new(value).font(font(size)).color(palette.text);
+        let small = typography.small_size;
+        let body = typography.body_size;
 
-    let previous_window = app.config.window.clone();
-    let window_changed = previous_window != config.window;
-    app.config = config.clone();
+        ui.horizontal(|ui| {
+            ui.label(label("org.freedesktop.PolicyKit1", small));
+            ui.with_layout(Layout::right_to_left(egui::Align::Center), |ui| {
+                ui.label(label("●", small).color(palette.success));
+            });
+        });
+        ui.separator();
+        ui.label(label(&text.title, typography.title_size));
+        ui.label(label(&self.info.message, body));
 
-    if let Ok(mut shared) = app.shared_config.write() {
-        *shared = config.clone();
-    }
+        if config.behavior.show_action_id && !self.info.action_id.is_empty() {
+            ui.label(label(
+                &format!("{}: {}", text.action, self.info.action_id),
+                small,
+            ));
+        }
+        if config.behavior.show_details && !self.info.details.is_empty() {
+            ui.label(label(&text.details, small));
+            for (key, value) in &self.info.details {
+                ui.add(egui::Label::new(label(&format!("{key}: {value}"), small)).wrap());
+            }
+        }
 
-    app.theme = config.appearance.theme();
+        let mut enter = false;
+        if let Some(prompt) = &self.prompt {
+            ui.label(label(prompt, small));
+            let submit_on_enter = config.behavior.submit_on_enter;
+            let response = ui
+                .scope(|ui| {
+                    let visuals = ui.visuals_mut();
+                    visuals.override_text_color = Some(palette.text);
+                    visuals.selection.bg_fill = palette.primary;
+                    visuals.widgets.inactive.bg_stroke = Stroke::new(1.0, border);
+                    visuals.widgets.active.bg_stroke = Stroke::new(1.0, palette.primary);
+                    let edit = TextEdit::singleline(&mut self.password)
+                        .id(password_id())
+                        .hint_text(label(&text.password, typography.input_size))
+                        .font(font(typography.input_size))
+                        .background_color(palette.background.lerp_to_gamma(palette.text, 0.06))
+                        .password(!self.echo_on)
+                        .interactive(!self.busy)
+                        .desired_width(f32::INFINITY)
+                        .margin(typography.input_padding.max(0.0).round() as i8)
+                        .return_key(None);
+                    ui.add_enabled(!self.busy, edit)
+                })
+                .inner;
+            enter = submit_on_enter
+                && response.has_focus()
+                && ui.input(|input| input.key_pressed(Key::Enter));
+        } else {
+            ui.label(label(&text.waiting, body));
+        }
 
-    if window_changed {
-        apply_window_config(app, &previous_window)
-    } else {
-        Task::none()
-    }
-}
-
-fn apply_window_config(app: &mut App, previous: &config::WindowConfig) -> Task<Message> {
-    let Some(id) = app.window else {
-        return Task::none();
-    };
-
-    let current = &app.config.window;
-    let requires_reopen = previous.placement != current.placement
-        || previous.closeable != current.closeable
-        || previous.minimizable != current.minimizable;
-
-    if requires_reopen {
-        let (new_id, open) = window::open(current.settings());
-        app.window = Some(new_id);
-
-        return window::close::<Message>(id)
-            .chain(open.map(Message::WindowOpened))
-            .chain(focus_window(app, new_id));
-    }
-
-    let mut tasks = Vec::new();
-
-    if previous.size() != current.size() {
-        tasks.push(window::resize(id, current.size()));
-    }
-
-    if previous.resizable != current.resizable {
-        tasks.push(window::set_resizable(id, current.resizable));
-    }
-
-    if previous.decorations != current.decorations {
-        tasks.push(window::toggle_decorations(id));
-    }
-
-    if previous.always_on_top != current.always_on_top {
-        tasks.push(window::set_level(
-            id,
-            if current.always_on_top {
-                window::Level::AlwaysOnTop
+        if let Some(notice) = &self.notice {
+            let color = if self.notice_is_error {
+                palette.danger
             } else {
-                window::Level::Normal
-            },
-        ));
-    }
-
-    if (previous.x != current.x || previous.y != current.y)
-        && current.placement == config::Placement::Fixed
-    {
-        if let window::Position::Specific(position) = current.position() {
-            tasks.push(window::move_to(id, position));
+                palette.text
+            };
+            ui.label(label(notice, small).color(color));
+        } else if self.busy {
+            ui.label(label(&text.authenticating, small));
         }
-    }
 
-    Task::batch(tasks)
+        let can_submit = self.can_submit();
+        let mut action = DialogAction::None;
+        ui.with_layout(Layout::right_to_left(egui::Align::Center), |ui| {
+            ui.spacing_mut().button_padding = Vec2::new(
+                typography.button_padding_x.max(0.0),
+                typography.button_padding_y.max(0.0),
+            );
+            let [r, g, b, _] = palette.primary.to_srgba_unmultiplied();
+            let luminance = 299 * u32::from(r) + 587 * u32::from(g) + 114 * u32::from(b);
+            let primary_text = if luminance >= 150_000 {
+                Color32::BLACK
+            } else {
+                Color32::WHITE
+            };
+            let submit = Button::new(label(&text.submit, body).color(primary_text))
+                .fill(palette.primary)
+                .corner_radius(9);
+            let cancel = Button::new(label(&text.cancel, body))
+                .fill(palette.background)
+                .stroke(Stroke::new(1.0, border))
+                .corner_radius(9);
+            let submit_clicked = ui.add_enabled(can_submit, submit).clicked();
+            if ui.add(cancel).clicked() {
+                action = DialogAction::Cancel;
+            } else if can_submit && (submit_clicked || enter) {
+                action = DialogAction::Submit;
+            }
+        });
+
+        ui.separator();
+        ui.horizontal(|ui| {
+            ui.label(label(
+                &format!("{}: {}", text.identity, self.info.user_name),
+                small,
+            ));
+            ui.with_layout(Layout::right_to_left(egui::Align::Center), |ui| {
+                ui.label(label(
+                    &format!(
+                        "attempt {} of {}",
+                        self.attempt,
+                        config.behavior.max_attempts()
+                    ),
+                    small,
+                ));
+            });
+        });
+
+        if matches!(action, DialogAction::Submit | DialogAction::Cancel) {
+            TextEdit::store_state(ui.ctx(), password_id(), Default::default());
+        }
+        action
+    }
 }
