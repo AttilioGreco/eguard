@@ -77,6 +77,8 @@ When something asks Polkit for an action that requires authentication, Polkit ca
 
 Authentication can be cancelled in these ways.
 
+eguard implements `org.freedesktop.PolicyKit1.AuthenticationAgent` itself. Its D-Bus methods take `&self`, so zbus can dispatch `CancelAuthentication` while `BeginAuthentication` is still waiting for the user. The previous `zbus-polkit-agent` implementation used `&mut self`, serializing the calls and leaving the dialog open until authentication returned.
+
 | Trigger | Path |
 |---------|------|
 | User clicks **Cancel** | GUI sends `UiResponse::Cancel` → `run_session` returns `PolkitError::Cancelled` |

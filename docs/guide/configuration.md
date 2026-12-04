@@ -30,6 +30,8 @@ Controls colors and theme.
 
 The `system` theme reads the desktop’s light or dark preference and accent color from the XDG Desktop Portal when each dialog opens. If no preference is available, it uses the dark system palette. If no accent is available, it uses blue (`#3584e4`). An unknown theme name falls back to the built-in `dark` palette.
 
+**Tip:** On desktops where the portal reports no preference (for example, sway with `xdg-desktop-portal-gtk`), set it with `gsettings set org.gnome.desktop.interface color-scheme prefer-dark` (or `prefer-light`). The accent color comes from the portal's `accent-color` when the portal implements it; otherwise set `primary = "#rrggbb"`.
+
 **Colors** accept `#RGB`, `#RRGGBB`, or `#RRGGBBAA` (the `#` is optional). Any color you set overrides that slot in the base theme's palette; colors you leave out are inherited from the theme.
 
 ```toml

@@ -26,6 +26,8 @@ features:
 
 ## What happens when something asks for permission
 
+Arch: [`yay -S eguard-bin`](/guide/installation#arch-linux-aur) · Nix: [`nix run github:AttilioGreco/eguard`](/guide/installation#nix-nixos)
+
 1. A process asks Polkit for an action that needs authentication.
 2. Polkit routes the request to the session's registered agent — eguard.
 3. eguard opens one dialog, collects the password, and returns the result.

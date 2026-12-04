@@ -2,6 +2,50 @@
 
 eguard is a graphical Polkit authentication agent for Linux desktop sessions. It serves an authentication agent object at `/org/eguard/PolicyKit1/AuthenticationAgent` on the system bus and renders prompts with egui instead of the toolkit your desktop ships with.
 
+## Arch Linux (AUR)
+
+Install the prebuilt release binary with any AUR helper, for example:
+
+```bash
+yay -S eguard-bin
+```
+
+To build the git package from `packaging/arch`:
+
+```bash
+cd packaging/arch
+makepkg -si
+```
+
+The package installs `/usr/bin/eguard` and the user unit `/usr/lib/systemd/user/eguard.service`. The unit is not enabled automatically.
+
+## Nix / NixOS
+
+```sh
+nix run github:AttilioGreco/eguard
+nix profile install github:AttilioGreco/eguard
+```
+
+To pin a version, use a ref such as `github:AttilioGreco/eguard/v0.2.0`.
+
+The flake exposes `packages.<system>.eguard` and `overlays.default`; the package ships the user unit at `lib/systemd/user/eguard.service`. On NixOS (or with Home Manager) enable it with:
+
+```nix
+systemd.user.services.eguard = {
+  description = "eguard Polkit authentication agent";
+  partOf = [ "graphical-session.target" ];
+  after = [ "graphical-session.target" ];
+  wantedBy = [ "graphical-session.target" ];
+  serviceConfig = {
+    ExecStart = "${pkgs.eguard}/bin/eguard";
+    Restart = "on-failure";
+    RestartSec = 2;
+  };
+};
+```
+
+On non-NixOS systems the Nix build needs the host GPU drivers (e.g. through nixGL), like any Nix OpenGL application.
+
 ## Quick install
 
 The installer downloads a prebuilt release archive from GitHub Releases and installs it for the current user:
@@ -115,6 +159,12 @@ If your compositor launches programs from its own config, add eguard there inste
 exec eguard
 ```
 
+```conf
+for_window [app_id="eguard"] floating enable, border none
+```
+
+eguard's window is transparent; only the card is drawn.
+
 ```
 # ~/.config/hypr/hyprland.conf
 exec-once = eguard
@@ -125,12 +175,17 @@ exec-once = eguard
 spawn-at-startup "eguard"
 ```
 
-### systemd user service (optional)
+### systemd user service
 
-If you prefer systemd user units over XDG autostart, note that eguard needs `DISPLAY` / `WAYLAND_DISPLAY`, so the unit must be started **after** the graphical session is up. This unit assumes a per-user install; use `/usr/local/bin/eguard` for a system-wide install. A common pattern is a unit pulled in by a target your session activates:
+Packaged installs ship the user unit. Enable it with:
+
+```bash
+systemctl --user enable --now eguard.service
+```
+
+The packaged unit is:
 
 ```ini
-# ~/.config/systemd/user/eguard.service
 [Unit]
 Description=eguard Polkit authentication agent
 PartOf=graphical-session.target
@@ -138,19 +193,44 @@ After=graphical-session.target
 
 [Service]
 Type=simple
-ExecStart=%h/.local/bin/eguard
+ExecStart=/usr/bin/eguard
 Restart=on-failure
+RestartSec=2
+LimitCORE=0
 
 [Install]
 WantedBy=graphical-session.target
 ```
 
-Then:
+To use a generic unit when switching from another agent, write `~/.config/systemd/user/polkit-agent.service`:
+
+```ini
+[Unit]
+Description=Polkit Authentication Agent
+PartOf=graphical-session.target
+After=graphical-session.target
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/eguard
+Restart=on-failure
+RestartSec=2
+
+[Install]
+WantedBy=graphical-session.target
+```
+
+Then reload units, disable the old agent, and enable the generic unit:
 
 ```bash
 systemctl --user daemon-reload
-systemctl --user enable --now eguard.service
+systemctl --user disable --now <old agent unit>
+systemctl --user enable --now polkit-agent.service
 ```
+
+eguard exits non-zero if it cannot register, for example because another agent already owns the session. `Restart=on-failure` retries; the log then reads “An authentication agent already exists for the given subject”. Stop the other agent.
+
+For an `install.sh` user install, replace the packaged `ExecStart` path with `%h/.local/bin/eguard`.
 
 > **Note:** `graphical-session.target` is only reliable on systemd setups where your compositor/DE imports the environment. On minimal WMs you may need a `systemd --user` environment import (`dbus-update-activation-environment --systemd WAYLAND_DISPLAY DISPLAY`) or you're better off using XDG autostart.
 
@@ -194,6 +274,8 @@ journalctl --user -u eguard.service -f   # if using systemd
 |---------|--------------|
 | No window appears on `pkexec` | Another agent is already registered for the session, or eguard was started outside the graphical session (no `DISPLAY`/`WAYLAND_DISPLAY`). |
 | `could not register the polkit agent` in stderr | The system bus is unreachable, or another agent holds the name. |
+| “An authentication agent already exists for the given subject” | Another agent owns the session. An old agent process may still run after its package is removed; check with `pgrep -a guard` or `systemctl --user status`, then stop it. |
+| Dialog stays open after the requesting process dies | Fixed in every eguard release: the dialog closes when polkit cancels the request. If it persists, check that the running agent is eguard (`pgrep -a guard`). |
 | Installer reports a missing release asset | The requested tag does not have an archive for your architecture yet, or the release is still publishing. Check the release assets. |
 | Config changes not applied | eguard polls the file every second; make sure you're editing the path from `eguard`'s `XDG_CONFIG_HOME`, not a root-owned copy. |
 | Theme looks wrong | If your theme name is unknown, eguard falls back to `dark`. Check `appearance.theme` spelling against the supported list. |

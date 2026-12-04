@@ -522,3 +522,8 @@ h6 {
     transition-duration: 0.01ms !important;
   }
 }
+
+/* Code blocks keep a dark background in both modes, so they need the dark syntax palette too. */
+html:not(.dark) .vp-code span {
+  color: var(--shiki-dark, inherit);
+}
