@@ -10,6 +10,9 @@ fmt:
 check:
     cargo check --locked
 
+lint:
+    cargo clippy --locked --all-targets -- -D warnings
+
 test:
     cargo test --locked
 
@@ -19,7 +22,7 @@ build:
 run:
     cargo run --locked
 
-verify: fmt check test
+verify: fmt check lint test
 
 fedora-vendor:
     mkdir -p target/rpm
