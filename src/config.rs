@@ -52,10 +52,77 @@ impl Default for Appearance {
     }
 }
 
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, Default)]
 pub struct SystemAppearance {
     dark: bool,
     accent: Option<Color32>,
+    shared: SharedColors,
+}
+
+/// Colours from `~/.config/desktop-theme.json`, a file several apps share.
+/// They win over the portal, and each missing or wrong one keeps its default.
+#[derive(Debug, Clone, Copy, Default)]
+struct SharedColors {
+    background: Option<Color32>,
+    text: Option<Color32>,
+    accent: Option<Color32>,
+    success: Option<Color32>,
+    warning: Option<Color32>,
+    error: Option<Color32>,
+}
+
+impl SharedColors {
+    /// The colours, and whether the file says it is a dark theme.
+    fn parse(json: &str) -> (Self, Option<bool>) {
+        let file: serde_json::Value = match serde_json::from_str(json) {
+            Ok(file) => file,
+            Err(error) => {
+                eprintln!("desktop-theme.json: {error}");
+                return Default::default();
+            }
+        };
+        // A see-through dialog or invisible text must not come from this file.
+        let color = |key: &str| parse_color(file["colors"][key].as_str()).filter(|c| c.is_opaque());
+        let colors = Self {
+            background: color("background"),
+            text: color("text"),
+            accent: color("accent"),
+            success: color("success"),
+            warning: color("warning"),
+            error: color("error"),
+        };
+        (colors, file["mode"].as_str().map(|mode| mode != "light"))
+    }
+
+    fn read() -> (Self, Option<bool>) {
+        read_small_file(&config_home().join("desktop-theme.json"))
+            .map(|json| Self::parse(&json))
+            .unwrap_or_default()
+    }
+}
+
+/// The dialog waits for this: only a regular file, and not an endless one.
+fn read_small_file(path: &Path) -> Option<String> {
+    const LIMIT: u64 = 64 * 1024;
+    let size = fs::metadata(path).ok().filter(|m| m.is_file())?.len();
+    (size <= LIMIT).then(|| fs::read_to_string(path).ok())?
+}
+
+/// WCAG contrast ratio of two opaque colours, from 1 to 21.
+fn contrast(a: Color32, b: Color32) -> f32 {
+    let luminance = |color: Color32| {
+        let [r, g, b, _] = color.to_array().map(|channel| {
+            let c = f32::from(channel) / 255.0;
+            if c <= 0.04045 {
+                c / 12.92
+            } else {
+                ((c + 0.055) / 1.055).powf(2.4)
+            }
+        });
+        0.2126 * r + 0.7152 * g + 0.0722 * b
+    };
+    let (a, b) = (luminance(a), luminance(b));
+    (a.max(b) + 0.05) / (a.min(b) + 0.05)
 }
 
 impl SystemAppearance {
@@ -90,7 +157,12 @@ impl SystemAppearance {
                     None
                 }
             });
-        Self { dark, accent }
+        let (shared, shared_dark) = SharedColors::read();
+        Self {
+            dark: shared_dark.unwrap_or(dark),
+            accent,
+            shared,
+        }
     }
 
     fn palette(self) -> Palette {
@@ -99,9 +171,23 @@ impl SystemAppearance {
         } else {
             [0xfafafa, 0x2e3436, 0x3584e4, 0x26a269, 0xc64600, 0xc01c28]
         };
-        let mut palette = Palette::from_rgb(colors);
-        palette.primary = self.accent.unwrap_or(palette.primary);
-        palette
+        let base = Palette::from_rgb(colors);
+        let shared = self.shared;
+        let background = shared.background.unwrap_or(base.background);
+        let text = shared.text.unwrap_or(base.text);
+        let (background, text) = if contrast(background, text) >= 4.5 {
+            (background, text)
+        } else {
+            (base.background, base.text)
+        };
+        Palette {
+            background,
+            text,
+            primary: shared.accent.or(self.accent).unwrap_or(base.primary),
+            success: shared.success.unwrap_or(base.success),
+            warning: shared.warning.unwrap_or(base.warning),
+            danger: shared.error.unwrap_or(base.danger),
+        }
     }
 }
 
@@ -417,14 +503,16 @@ pub enum FontWeight {
     Black,
 }
 
-pub fn path() -> PathBuf {
-    let base = env::var_os("XDG_CONFIG_HOME")
+fn config_home() -> PathBuf {
+    env::var_os("XDG_CONFIG_HOME")
         .map(PathBuf::from)
         .filter(|path| path.is_absolute())
         .or_else(|| env::var_os("HOME").map(|home| PathBuf::from(home).join(".config")))
-        .unwrap_or_else(|| PathBuf::from("."));
+        .unwrap_or_else(|| PathBuf::from("."))
+}
 
-    base.join("eguard").join("config.toml")
+pub fn path() -> PathBuf {
+    config_home().join("eguard").join("config.toml")
 }
 
 pub fn load() -> (Config, Option<SystemTime>) {
@@ -598,8 +686,8 @@ mod tests {
         };
 
         let system = SystemAppearance {
-            dark: false,
             accent: Some(Color32::GREEN),
+            ..Default::default()
         };
         assert_eq!(appearance.theme(system), builtin_theme("dark"));
     }
@@ -621,13 +709,17 @@ mod tests {
         ] {
             let expected = Palette::from_rgb(colors);
             assert_eq!(
-                appearance.theme(SystemAppearance { dark, accent: None }),
+                appearance.theme(SystemAppearance {
+                    dark,
+                    ..Default::default()
+                }),
                 expected
             );
             assert_eq!(
                 appearance.theme(SystemAppearance {
                     dark,
                     accent: Some(Color32::GREEN),
+                    ..Default::default()
                 }),
                 Palette {
                     primary: Color32::GREEN,
@@ -635,6 +727,74 @@ mod tests {
                 }
             );
         }
+    }
+
+    #[test]
+    fn shared_colors_win_over_the_portal_and_miss_one_by_one() {
+        let (shared, dark) = SharedColors::parse(
+            r##"{"mode":"dark","colors":{"accent":"#d8d8de","text":"white","border":"#3a3a3f"}}"##,
+        );
+        assert_eq!(dark, Some(true));
+        let palette = Appearance::default().theme(SystemAppearance {
+            dark: true,
+            accent: Some(Color32::GREEN),
+            shared,
+        });
+        assert_eq!(palette.primary, Color32::from_rgb(0xd8, 0xd8, 0xde));
+        assert_eq!(palette.text, Color32::from_rgb(0xde, 0xde, 0xde));
+        assert_eq!(SharedColors::parse("not json").1, None);
+    }
+
+    #[test]
+    fn shared_colors_cannot_hide_the_dialog() {
+        let palette = |json: &str, dark| {
+            let (shared, _) = SharedColors::parse(json);
+            Appearance::default().theme(SystemAppearance {
+                dark,
+                shared,
+                ..Default::default()
+            })
+        };
+        let base = palette("{}", true);
+        // Transparent, same as the background, and dark under the light text colour.
+        assert_eq!(
+            palette(
+                r##"{"colors":{"background":"#18181a00","text":"#ffffff00"}}"##,
+                true
+            ),
+            base
+        );
+        assert_eq!(
+            palette(
+                r##"{"colors":{"background":"#18181a","text":"#18181a"}}"##,
+                true
+            ),
+            base
+        );
+        assert_eq!(
+            palette(r##"{"colors":{"background":"#18181a"}}"##, false),
+            palette("{}", false)
+        );
+        let good = palette(
+            r##"{"colors":{"background":"#18181a","text":"#e6e6ea"}}"##,
+            true,
+        );
+        assert_eq!(good.background, Color32::from_rgb(0x18, 0x18, 0x1a));
+        assert_eq!(good.text, Color32::from_rgb(0xe6, 0xe6, 0xea));
+    }
+
+    #[test]
+    fn theme_file_must_be_regular_and_small() {
+        let dir = env::temp_dir().join(format!("eguard-theme-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("theme.json");
+        assert_eq!(read_small_file(&file), None);
+        fs::write(&file, "{}").unwrap();
+        assert_eq!(read_small_file(&file).as_deref(), Some("{}"));
+        fs::write(&file, vec![b' '; 64 * 1024 + 1]).unwrap();
+        assert_eq!(read_small_file(&file), None);
+        assert_eq!(read_small_file(Path::new("/dev/zero")), None);
+        fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]
@@ -646,6 +806,7 @@ mod tests {
         let palette = appearance.theme(SystemAppearance {
             dark: true,
             accent: Some(Color32::GREEN),
+            ..Default::default()
         });
 
         assert_eq!(palette.primary, Color32::from_rgb(0x12, 0x34, 0x56));
@@ -714,7 +875,7 @@ mod tests {
         };
         let customized = appearance.theme(SystemAppearance {
             dark: true,
-            accent: None,
+            ..Default::default()
         });
 
         assert_eq!(customized.primary, Color32::from_rgb(0x12, 0x34, 0x56));
